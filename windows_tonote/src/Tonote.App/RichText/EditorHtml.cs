@@ -525,19 +525,29 @@ public static class EditorHtml
       var tpl = document.createElement('template');
       tpl.innerHTML = html || '<p><br></p>';
       var nodes = Array.prototype.slice.call(tpl.content.childNodes);
+      function show() {
+        if (token === loadToken) editor.style.visibility = 'visible';
+      }
       function reveal() {
         requestAnimationFrame(function () {
-          requestAnimationFrame(function () {
-            if (token === loadToken) editor.style.visibility = 'visible';
-          });
+          requestAnimationFrame(show);
         });
+        // 兜底：窗口被遮挡 / 最小化时 rAF 会暂停，不能让编辑区一直停在隐藏状态。
+        setTimeout(show, 150);
       }
       function finish() {
-        applyCellStyles();
-        baseline = clean(); // W-09：此后仅有真实内容差异才 post changed
+        try {
+          applyCellStyles();
+          baseline = clean(); // W-09：此后仅有真实内容差异才 post changed
+        } catch (e) {
+          // 后处理出错也必须显示正文并解除载入状态，否则编辑区会一片空白。
+          baseline = '';
+          try { diag('editor', '笔记载入后处理失败：' + String(e && e.message || e)); } catch (_) { }
+        }
         loadingContent = false;
         loadingBar.classList.remove('on');
         editor.contentEditable = readOnly ? 'false' : 'true';
+        show();
         reveal();
         post({ type: 'loaded', html: baseline });
       }
@@ -565,7 +575,7 @@ public static class EditorHtml
       (function step() {
         if (token !== loadToken) return;
         if (index >= nodes.length) { finish(); return; }
-        append(BATCH);
+        try { append(BATCH); } catch (e) { index = nodes.length; }
         setTimeout(step, 0);
       })();
     },

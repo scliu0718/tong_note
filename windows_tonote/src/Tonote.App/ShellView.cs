@@ -152,6 +152,11 @@ public sealed class ShellView : UserControl
         _richEditor = new RichTextEditor(session) { Margin = new Thickness(0) };
         _richEditor.StatusChanged += message => OnUi(() => _banner.Text = message);
         _richEditor.SyncRequested += () => _ = _session.Sync.QuickSyncAsync();
+        _richEditor.WebRecovered += () => OnUi(() =>
+        {
+            var current = Current();
+            if (current != null) _richEditor.LoadNote(current);
+        });
         _richEditor.WordCountChanged += count => OnUi(() => _count.Text = count + " 字");
         // 字数已移到标题区右上角按钮下方，不再作为工具条尾部控件。
         KeyDown += OnShellKeyDown;

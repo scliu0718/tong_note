@@ -84,6 +84,8 @@ fun EditorScreen(noteId: String, onBack: () -> Unit) {
         LaunchedEffect(Unit) { onBack() }
         return
     }
+    // Markdown 笔记手机端只读：正文不可编辑、不显示格式工具栏，避免「能改却存不上」
+    val readOnly = note.contentFormat != NoteContentFormat.RICH_TEXT
     var title by remember { mutableStateOf(note.title) }
     var showColorMenu by remember { mutableStateOf(false) }
     var showHighlightMenu by remember { mutableStateOf(false) }
@@ -157,7 +159,11 @@ fun EditorScreen(noteId: String, onBack: () -> Unit) {
             title = after.title
             val html = if (after.contentFormat == NoteContentFormat.RICH_TEXT) after.body
             else MarkdownConverter.toHtml(after.body)
-            webView?.loadDataWithBaseURL(BASE_URL, buildEditorHtml(html), "text/html", "utf-8", null)
+            webView?.loadDataWithBaseURL(
+                BASE_URL,
+                buildEditorHtml(html, after.contentFormat == NoteContentFormat.RICH_TEXT),
+                "text/html", "utf-8", null
+            )
         }
     }
 
@@ -358,7 +364,11 @@ fun EditorScreen(noteId: String, onBack: () -> Unit) {
                                     title = remote.title
                                     val html = if (remote.contentFormat == NoteContentFormat.RICH_TEXT) remote.body
                                     else MarkdownConverter.toHtml(remote.body)
-                                    webView?.loadDataWithBaseURL(BASE_URL, buildEditorHtml(html), "text/html", "utf-8", null)
+                                    webView?.loadDataWithBaseURL(
+                                        BASE_URL,
+                                        buildEditorHtml(html, remote.contentFormat == NoteContentFormat.RICH_TEXT),
+                                        "text/html", "utf-8", null
+                                    )
                                     edited = false
                                 }
                             }
@@ -407,24 +417,44 @@ fun EditorScreen(noteId: String, onBack: () -> Unit) {
                 color = GreenHover, fontSize = 11.sp
             )
             note.tags.forEach { tag ->
+                // 与首页标签 chip 同一样式（蓝色系胶囊，未选中态）
                 Text(
-                    tag,
-                    Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFF2F2F4)).padding(horizontal = 8.dp, vertical = 2.dp),
-                    color = TextTertiary, fontSize = 11.sp
+                    "# $tag",
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(BaiduTint)
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                    color = BaiduDeep,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    fontWeight = FontWeight.Medium
                 )
             }
             Spacer(Modifier.width(8.dp))
             Text(
                 if (note.contentFormat == NoteContentFormat.RICH_TEXT) "定时 / 返回自动同步"
-                else "Markdown 笔记 · 手机端只读",
+                else "Markdown 笔记 · 只读",
                 color = TextTertiary, fontSize = 10.sp
+            )
+        }
+
+        if (readOnly) {
+            Text(
+                "此笔记为 Markdown 格式，手机端暂不支持编辑，请在电脑端修改",
+                Modifier
+                    .fillMaxWidth()
+                    .background(BaiduTint)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                color = BaiduDeep,
+                fontSize = 12.sp
             )
         }
 
         // 第二行：格式操作条（自底部上移，自动换行）。
         // 图标 chip 样式与 Mac 端 SelectionFormatBar 一致：浅灰圆角底、分隔线分组、
         // 顺序 = 段落样式 → 引用/代码/列表 → B/I/U/S → 颜色 → 链接/图片/表格
-        FlowRow(
+        if (!readOnly) FlowRow(
             Modifier
                 .fillMaxWidth()
                 .background(Color(0xFFFAFAFB))
@@ -454,7 +484,7 @@ fun EditorScreen(noteId: String, onBack: () -> Unit) {
             FmtIconButton(Icons.Default.Image, "插入图片") { pickImage.launch("image/*") }
             FmtIconButton(Icons.Default.TableChart, "插入表格") { showTableDialog = true }
         }
-        HorizontalDivider(color = LineSoft)
+        if (!readOnly) HorizontalDivider(color = LineSoft)
 
         // WebView 编辑器
         AndroidView(
@@ -483,7 +513,11 @@ fun EditorScreen(noteId: String, onBack: () -> Unit) {
                     webView = this
                     val initialHtml = if (note.contentFormat == NoteContentFormat.RICH_TEXT) note.body
                     else MarkdownConverter.toHtml(note.body)
-                    loadDataWithBaseURL(BASE_URL, buildEditorHtml(initialHtml), "text/html", "utf-8", null)
+                    loadDataWithBaseURL(
+                        BASE_URL,
+                        buildEditorHtml(initialHtml, note.contentFormat == NoteContentFormat.RICH_TEXT),
+                        "text/html", "utf-8", null
+                    )
                 }
             }
         )
@@ -859,7 +893,7 @@ private fun jsString(value: String?): String {
     }
 }
 
-private fun buildEditorHtml(body: String): String {
+private fun buildEditorHtml(body: String, editable: Boolean = true): String {
     val css = """
         *{box-sizing:border-box}
         body{font-family:-apple-system,"PingFang SC",sans-serif;font-size:16px;line-height:1.75;color:#1d1d1f;padding:12px 4px;margin:0;word-wrap:break-word;}
@@ -989,5 +1023,5 @@ private fun buildEditorHtml(body: String): String {
           });
         })();
     """.trimIndent()
-    return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"><style>$css</style><script>$caretJs</script></head><body contenteditable=\"true\">${body}</body></html>"
+    return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"><style>$css</style><script>$caretJs</script></head><body contenteditable=\"$editable\">${body}</body></html>"
 }

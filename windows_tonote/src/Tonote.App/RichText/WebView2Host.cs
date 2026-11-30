@@ -21,6 +21,7 @@ public sealed class WebView2Host : NativeControlHost
     private CoreWebView2Controller? _controller;
     private CoreWebView2? _webView;
     private string? _pendingUrl;
+    private string? _lastUrl;
     private bool _ready;
 
     public WebView2Host(string userDataFolder)
@@ -43,9 +44,13 @@ public sealed class WebView2Host : NativeControlHost
 
     public event Action<string>? Failed;
 
+    /// <summary>WebView2 渲染 / 浏览器进程崩溃或无响应（宿主已开始自动恢复，页面重新就绪后会再收到 ready 消息）。</summary>
+    public event Action<string>? Crashed;
+
     /// <summary>等待浏览器初始化完成后再导航；未完成就先记下来。</summary>
     public void Navigate(string url)
     {
+        _lastUrl = url;
         if (_ready && _webView != null)
             _webView.Navigate(url);
         else
@@ -120,6 +125,12 @@ public sealed class WebView2Host : NativeControlHost
             _webView.WebMessageReceived += (_, args) =>
                 Avalonia.Threading.Dispatcher.UIThread.Post(
                     () => WebMessageReceived?.Invoke(args.WebMessageAsJson));
+            // 渲染进程崩溃 / 卡死时页面会变成一片白、点击没有光标；必须自动恢复，不能等用户重启程序。
+            _webView.ProcessFailed += (_, args) =>
+            {
+                var kind = args.ProcessFailedKind;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => OnProcessFailed(kind));
+            };
             Resize();
             _controller.IsVisible = true;
             _ready = true;
@@ -133,6 +144,38 @@ public sealed class WebView2Host : NativeControlHost
         catch (Exception error)
         {
             Failed?.Invoke(error.Message);
+        }
+    }
+
+    private void OnProcessFailed(CoreWebView2ProcessFailedKind kind)
+    {
+        DiagnosticLog.Write("editor", "WebView2 进程异常：" + kind);
+        try
+        {
+            switch (kind)
+            {
+                case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+                    // 整个浏览器进程没了：重建控制器并重新加载编辑器页面
+                    Crashed?.Invoke(kind.ToString());
+                    _ready = false;
+                    try { _controller?.Close(); } catch { /* 已失效 */ }
+                    _controller = null;
+                    _webView = null;
+                    _pendingUrl = _lastUrl;
+                    if (_hwnd != IntPtr.Zero) _ = InitializeAsync();
+                    break;
+                case CoreWebView2ProcessFailedKind.RenderProcessExited:
+                case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
+                case CoreWebView2ProcessFailedKind.FrameRenderProcessExited:
+                    // 渲染进程崩溃 / 卡死：重新载入页面，页面就绪后会发 ready，由编辑器重新写入当前笔记
+                    Crashed?.Invoke(kind.ToString());
+                    _webView?.Reload();
+                    break;
+            }
+        }
+        catch (Exception error)
+        {
+            DiagnosticLog.Write("editor", "WebView2 恢复失败：" + error.Message);
         }
     }
 

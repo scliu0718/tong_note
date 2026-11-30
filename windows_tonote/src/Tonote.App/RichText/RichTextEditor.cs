@@ -103,15 +103,27 @@ public sealed class RichTextEditor : UserControl
         if (!_webFailed && _host.IsReady)
             _ = _host.ExecuteScriptAsync("document.getElementById('editor').style.visibility='hidden';");
         _loadGuardTimer?.Stop();
-        _loadGuardTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _loadGuardTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _loadGuardTimer.Tick += (_, _) =>
         {
-            EndLoading();
-            if (!_webFailed && _host.IsReady)
-                _ = _host.ExecuteScriptAsync("document.getElementById('editor').style.visibility='visible';"
-                    + "document.getElementById('tnLoading').classList.remove('on');");
+            // 兜底：5 秒还没收到 'loaded'。绝不能直接把编辑区亮出来——此时里面可能还是上一篇的内容，
+            // 用户一输入就会写进当前这篇。只有内容已经转换好时才重新下发一次，由网页写入后自行显示；
+            // 内容还在转换（超长笔记）就继续等，下一个 5 秒再查。
+            if (_webFailed) { EndLoading(); return; }
+            if (_pendingHtml != null && _host.IsReady) PushContent();
         };
         _loadGuardTimer.Start();
+    }
+
+    /// <summary>载入失败（转换异常）时的收尾：写入原文并显示，不让编辑区一直空白。</summary>
+    private void RecoverFromLoadFailure(string body)
+    {
+        _pendingHtml = System.Net.WebUtility.HtmlEncode(body)
+            .Replace("\r\n", "\n").Replace("\n", "</p><p>");
+        _pendingHtml = "<p>" + _pendingHtml + "</p>";
+        _markdownBaseline = null;
+        if (_webFailed || !_host.IsReady) { EndLoading(); return; }
+        PushContent();
     }
 
     private void EndLoading()
@@ -165,6 +177,7 @@ public sealed class RichTextEditor : UserControl
         _host.WebMessageReceived += OnWebMessage;
         _host.Ready += OnReady;
         _host.Failed += OnFailed;
+        _host.Crashed += OnCrashed;
 
         BuildToolbar();
 
@@ -790,7 +803,10 @@ public sealed class RichTextEditor : UserControl
             if (seq != _loadSeq) return;
             if (task.IsFaulted)
             {
-                EndLoading();
+                // 转换失败：把原文当纯文本段落显示，保证编辑区不空白
+                DiagnosticLog.Write("editor", "笔记载入转换失败，已按纯文本显示",
+                    task.Exception?.GetBaseException());
+                RecoverFromLoadFailure(body);
                 return;
             }
             _pendingHtml = task.Result.html;
@@ -811,6 +827,24 @@ public sealed class RichTextEditor : UserControl
         if (_host.IsReady && !_loadingContent)
             _ = _host.ExecuteScriptAsync("document.getElementById('editor').contentEditable = "
                 + (readOnly ? "false" : "true") + ";");
+    }
+
+    private bool _recovering;
+
+    /// <summary>WebView2 崩溃并已自动恢复、页面重新就绪后触发；宿主应重新载入当前笔记。</summary>
+    public event Action? WebRecovered;
+
+    private void OnCrashed(string kind)
+    {
+        // 页面里的内容已经丢了：作废在途载入与缓存的内容，让下一次 LoadNote 一定重新写入
+        _recovering = true;
+        _loadSeq++;
+        _pendingHtml = null;
+        _currentId = Guid.Empty;
+        _currentBody = "";
+        _loadingContent = false;
+        _loadGuardTimer?.Stop();
+        StatusChanged?.Invoke("编辑器已自动恢复");
     }
 
     private void OnReady()
@@ -845,7 +879,17 @@ public sealed class RichTextEditor : UserControl
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var type = root.GetProperty("type").GetString();
-            if (type == "ready") { PushContent(); return; }
+            if (type == "ready")
+            {
+                if (_recovering)
+                {
+                    _recovering = false;
+                    WebRecovered?.Invoke();
+                    return;
+                }
+                PushContent();
+                return;
+            }
             if (type == "loaded") { EndLoading(); return; }
             if (type == "editorFocus") { if (_popover != null) ClosePopover(restoreFocus: false); return; }
             if (type == "openExternal")
