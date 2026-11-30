@@ -154,6 +154,35 @@ public enum RichTextCellAlignment
     justify,
 }
 
+/// <summary>单元格内文字的垂直对齐。顶部是默认值，不写进 HTML。</summary>
+public enum RichTextCellVerticalAlignment
+{
+    top,
+    middle,
+    bottom,
+}
+
+public static class RichTextCellVerticalAlignmentText
+{
+    public static RichTextCellVerticalAlignment FromHtmlAttributes(Dictionary<string, string> attrs)
+    {
+        if (attrs.TryGetValue("data-valign", out var raw))
+        {
+            raw = raw.Trim().ToLowerInvariant();
+            if (Enum.TryParse<RichTextCellVerticalAlignment>(raw, out var parsed))
+                return parsed;
+        }
+
+        var style = (attrs.TryGetValue("style", out var s) ? s : "")
+            .ToLowerInvariant().Replace(" ", "").Replace("\t", "");
+        if (style.Contains("vertical-align:middle", StringComparison.Ordinal))
+            return RichTextCellVerticalAlignment.middle;
+        if (style.Contains("vertical-align:bottom", StringComparison.Ordinal))
+            return RichTextCellVerticalAlignment.bottom;
+        return RichTextCellVerticalAlignment.top;
+    }
+}
+
 public static class RichTextCellAlignmentText
 {
     public static RichTextCellAlignment FromHtmlAttributes(Dictionary<string, string> attrs)
@@ -198,6 +227,7 @@ public sealed class RichTextTableCell
 {
     public List<RichTextBlock> Blocks { get; set; }
     public RichTextCellAlignment Alignment { get; set; } = RichTextCellAlignment.left;
+    public RichTextCellVerticalAlignment VerticalAlignment { get; set; } = RichTextCellVerticalAlignment.top;
     public string? BackgroundHex { get; set; }
 
     public RichTextTableCell()
@@ -207,13 +237,15 @@ public sealed class RichTextTableCell
 
     public RichTextTableCell(List<RichTextBlock>? blocks,
         RichTextCellAlignment alignment = RichTextCellAlignment.left,
-        string? backgroundHex = null, bool fillIfEmpty = true)
+        string? backgroundHex = null, bool fillIfEmpty = true,
+        RichTextCellVerticalAlignment verticalAlignment = RichTextCellVerticalAlignment.top)
     {
         var kept = (blocks ?? []).Where(b => b.Style != RichTextBlockStyle.table).ToList();
         Blocks = kept.Count == 0 && fillIfEmpty
             ? [new RichTextBlock(RichTextBlockStyle.paragraph)]
             : kept;
         Alignment = alignment;
+        VerticalAlignment = verticalAlignment;
         BackgroundHex = RichTextCellColor.Normalized(backgroundHex);
     }
 
@@ -230,13 +262,16 @@ public sealed class RichTextTable
 
     public List<List<RichTextTableCell>> Rows { get; set; } = [];
     public List<double>? ColumnWeights { get; set; }
+    /// <summary>可选的逐行像素高度；null 表示交给内容自然撑开。</summary>
+    public List<double>? RowHeights { get; set; }
     /// <summary>true = 占满编辑区；false = 每列固定 100pt。</summary>
     public bool FullWidth { get; set; } = true;
 
     public RichTextTable() { }
 
     public RichTextTable(List<List<RichTextTableCell>> rows,
-        List<double>? columnWeights = null, bool fullWidth = true)
+        List<double>? columnWeights = null, bool fullWidth = true,
+        List<double>? rowHeights = null)
     {
         var columnCount = Math.Max(rows.Count == 0 ? 1 : rows.Max(row => row.Count), 1);
         var source = rows.Count == 0
@@ -246,7 +281,7 @@ public sealed class RichTextTable
         Rows = source.Select(row =>
         {
             var copy = row.Select(cell => new RichTextTableCell(cell.Blocks,
-                cell.Alignment, cell.BackgroundHex)).ToList();
+                cell.Alignment, cell.BackgroundHex, verticalAlignment: cell.VerticalAlignment)).ToList();
             if (copy.Count < columnCount)
             {
                 for (var i = copy.Count; i < columnCount; i++)
@@ -265,6 +300,7 @@ public sealed class RichTextTable
                         && columnWeights.All(value => value > 0)
             ? columnWeights
             : null;
+        RowHeights = ValidHeights(rowHeights, Rows.Count);
         FullWidth = fullWidth;
     }
 
@@ -309,6 +345,43 @@ public sealed class RichTextTable
         return parts;
     }
 
+    public string? EncodedHeights
+    {
+        get
+        {
+            if (RowHeights == null || RowHeights.Count != RowCount)
+                return null;
+            return string.Join(",", RowHeights.Select(FormatHeight));
+        }
+    }
+
+    /// <summary>解析 data-heights：逐行像素高度，非法值整组丢弃。</summary>
+    public static List<double>? Heights(string? raw, int rowCount)
+        => ValidHeights(ParseNumbers(raw), rowCount);
+
+    private static List<double>? ValidHeights(List<double>? values, int count)
+        => values != null && values.Count == count && values.All(value => value > 0)
+            ? values
+            : null;
+
+    private static List<double>? ParseNumbers(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var parts = raw.Split(',')
+            .Select(piece => double.TryParse(piece.Trim(),
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : double.NaN)
+            .ToList();
+        return parts.Any(value => double.IsNaN(value)) ? null : parts;
+    }
+
+    private static string FormatHeight(double value)
+    {
+        var text = value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+        return text.EndsWith(".0") ? text[..^2] : text;
+    }
+
     public bool InsertRow(int index)
     {
         if (RowCount >= MaxRows || ColumnCount <= 0)
@@ -317,9 +390,16 @@ public sealed class RichTextTable
         var reference = insertion < Rows.Count ? Rows[insertion] : Rows[^1];
         var fresh = Enumerable.Range(0, ColumnCount).Select(column =>
             column < reference.Count
-                ? new RichTextTableCell(null, reference[column].Alignment, reference[column].BackgroundHex)
+                ? new RichTextTableCell(null, reference[column].Alignment, reference[column].BackgroundHex,
+                    verticalAlignment: reference[column].VerticalAlignment)
                 : new RichTextTableCell()).ToList();
         Rows.Insert(insertion, fresh);
+        if (RowHeights != null && RowHeights.Count == Rows.Count - 1)
+        {
+            var height = insertion < RowHeights.Count ? RowHeights[insertion] : RowHeights[^1];
+            RowHeights.Insert(insertion, height);
+        }
+        else RowHeights = null;
         return true;
     }
 
@@ -328,6 +408,9 @@ public sealed class RichTextTable
         if (RowCount <= 1 || index < 0 || index >= RowCount)
             return false;
         Rows.RemoveAt(index);
+        if (RowHeights != null && RowHeights.Count > index)
+            RowHeights.RemoveAt(index);
+        else RowHeights = null;
         return true;
     }
 
@@ -347,7 +430,8 @@ public sealed class RichTextTable
 
             var source = row[referenceColumn];
             row.Insert(Math.Min(insertion, row.Count),
-                new RichTextTableCell(null, source.Alignment, source.BackgroundHex));
+                new RichTextTableCell(null, source.Alignment, source.BackgroundHex,
+                    verticalAlignment: source.VerticalAlignment));
         }
 
         ColumnWeights = null;

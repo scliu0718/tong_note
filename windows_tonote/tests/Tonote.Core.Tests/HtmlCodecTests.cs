@@ -90,6 +90,25 @@ public class HtmlCodecTests
         Assert.Contains("data-widths=\"0.28,0.72\"", encoded, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void DataHeightsSurviveRoundTrip()
+    {
+        const string html = "<table data-heights=\"36,52\"><tr><td>A</td></tr><tr><td>B</td></tr></table>";
+        var encoded = RichTextHtmlCodec.Encode(RichTextHtmlCodec.Decode(html));
+        Assert.Contains("data-heights=\"36,52\"", encoded, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DataVAlignSurviveRoundTrip()
+    {
+        const string html = "<table><tr><td data-valign=\"middle\">A</td><td data-valign=\"bottom\">B</td><td>C</td></tr></table>";
+        var encoded = RichTextHtmlCodec.Encode(RichTextHtmlCodec.Decode(html));
+        Assert.Contains("data-valign=\"middle\"", encoded, StringComparison.Ordinal);
+        Assert.Contains("data-valign=\"bottom\"", encoded, StringComparison.Ordinal);
+        // 顶部是默认值，不写属性
+        Assert.DoesNotContain("data-valign=\"top\"", encoded, StringComparison.Ordinal);
+    }
+
     // ── W-10 ① 颜色契约 ─────────────────────────────────────────────
 
     [Theory]

@@ -118,6 +118,8 @@ public static class EditorHtml
   td[data-align="center"], th[data-align="center"] { text-align: center; }
   td[data-align="right"], th[data-align="right"] { text-align: right; }
   td[data-align="justify"], th[data-align="justify"] { text-align: justify; }
+  td[data-valign="middle"], th[data-valign="middle"] { vertical-align: middle; }
+  td[data-valign="bottom"], th[data-valign="bottom"] { vertical-align: bottom; }
   img {
     max-width: 480px; height: auto; border-radius: 6px;
     box-shadow: 0 1px 3px rgba(20,20,22,.10);
@@ -127,6 +129,86 @@ public static class EditorHtml
     text-underline-offset: 2px; text-decoration-thickness: 1px;
   }
   hr { border: none; border-top: 1px solid #EFEFF2; margin: 18px 0; }
+  /* 单元格角标：光标落在 td/th 内时，贴着该格右上角显示一枚朝下小箭头。
+     定位用 fixed + getBoundingClientRect，滚动 / 改窗宽都会重算。 */
+  #tnCellHandle {
+    position: fixed; display: none;
+    width: 14px; height: 11px; padding: 0; min-height: 0;
+    align-items: center; justify-content: center;
+    background: rgba(255,255,255,.96);
+    border: 1px solid #D8D9DE; border-radius: 3px;
+    box-shadow: 0 1px 3px rgba(20,20,22,.12);
+    color: #6E6E73; cursor: pointer;
+    z-index: 10002; line-height: 1;
+  }
+  #tnCellHandle:hover { background: #E6F4EC; border-color: #1A9E5C; color: #1A9E5C; }
+  /* 单元格右缘 / 下缘的整条分割线：光标在格内才出现，hover 时整条线变深，
+     提示拖的是整列宽 / 整行高，而不是只拖当前格的一小段。 */
+  .tn-resize {
+    position: fixed; display: none; z-index: 10001;
+    background: transparent; min-height: 0;
+  }
+  .tn-resize::after {
+    content: ""; position: absolute; background: transparent;
+    border-radius: 0; opacity: 1;
+  }
+  /* 命中区给宽一点方便拖拽，但视觉上只画 1px 的整条线 */
+  #tnColHandle { width: 9px; cursor: col-resize; }
+  #tnColHandle::after { left: 4px; top: 0; bottom: 0; width: 1px; }
+  #tnRowHandle { height: 9px; cursor: row-resize; }
+  #tnRowHandle::after { top: 4px; left: 0; right: 0; height: 1px; }
+  .tn-resize:hover::after { background: #1A9E5C; }
+  .tn-resize.dragging::after { background: #126C3E; }
+  /* 角标菜单：行/列操作 + 20 色底色，样式沿用 Windows 浮层（白底、淡绿 hover）。 */
+  #tnCellMenu {
+    position: fixed; display: none;
+    z-index: 10002; min-width: 172px;
+    max-height: 78vh; overflow-y: auto;
+    background: #FFFFFF; border: 1px solid #E5E5EA;
+    border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
+    padding: 6px; font-size: 12.5px; color: #1D1D1F;
+  }
+  .tn-menu-item {
+    display: block; width: 100%; text-align: left;
+    padding: 6px 10px; border: 0; border-radius: 5px;
+    background: transparent; color: inherit;
+    font: inherit; white-space: nowrap; cursor: pointer;
+  }
+  .tn-menu-item:hover { background: #E6F4EC; }
+  .tn-menu-sep { height: 1px; min-height: 0; background: #EFEFF2; margin: 0 2px; }
+  .tn-menu-label { padding: 4px 10px 2px; color: #86868B; font-size: 11px; }
+  .tn-color-grid {
+    display: grid; grid-template-columns: repeat(5, 20px);
+    gap: 3px; padding: 3px 10px 5px;
+  }
+  .tn-color-chip {
+    width: 20px; height: 20px; padding: 0;
+    border: 1px solid #D8D9DE; border-radius: 4px; cursor: pointer;
+  }
+  .tn-color-chip:hover { outline: 2px solid #1A9E5C; outline-offset: 1px; }
+  /* 删除整表的二次确认：DOM 浮层，避免再开原生窗口带来焦点/闪烁 */
+  #tnConfirm {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,.28); z-index: 10003;
+  }
+  .tn-confirm-card {
+    width: 268px; padding: 18px;
+    background: #FFFFFF; border: 1px solid #E5E5EA;
+    border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.20);
+    font-size: 13px; color: #1D1D1F;
+  }
+  .tn-confirm-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+  .tn-confirm-msg { color: #6E6E73; line-height: 1.5; margin-bottom: 16px; }
+  .tn-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .tn-confirm-btn {
+    border-radius: 6px; padding: 6px 14px;
+    font: inherit; font-size: 12.5px; cursor: pointer;
+    border: 1px solid #D8D9DE; background: #FFFFFF; color: #47474A;
+  }
+  .tn-confirm-btn:hover { background: #F5F5F7; }
+  .tn-confirm-btn.danger { background: #E5484D; border-color: #E5484D; color: #FFFFFF; }
+  .tn-confirm-btn.danger:hover { background: #D63B40; }
   #tnLoading {
     position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
     display: none; align-items: center; gap: 6px;
@@ -147,6 +229,25 @@ public static class EditorHtml
 <body>
 <div id="tnLoading"><i></i><i></i><i></i></div>
 <div id="editor" contenteditable="true" spellcheck="false"></div>
+<div id="tnCellHandle" title="表格操作">
+  <svg viewBox="0 0 16 16" width="7" height="7" aria-hidden="true">
+    <path d="M4 7l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"
+          stroke-linecap="round" stroke-linejoin="round"></path>
+  </svg>
+</div>
+<div id="tnColHandle" class="tn-resize" title="拖动调整列宽"></div>
+<div id="tnRowHandle" class="tn-resize" title="拖动调整行高"></div>
+<div id="tnCellMenu"></div>
+<div id="tnConfirm">
+  <div class="tn-confirm-card">
+    <div class="tn-confirm-title">删除整个表格</div>
+    <div class="tn-confirm-msg">删除后无法恢复，确定要删除这个表格吗？</div>
+    <div class="tn-confirm-actions">
+      <button type="button" class="tn-confirm-btn" id="tnConfirmCancel">取消</button>
+      <button type="button" class="tn-confirm-btn danger" id="tnConfirmOk">删除</button>
+    </div>
+  </div>
+</div>
 <script>
 (function () {
   var editor = document.getElementById('editor');
@@ -164,10 +265,10 @@ public static class EditorHtml
   var BLOCK = { p: 1, h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, blockquote: 1, pre: 1, ul: 1, ol: 1, table: 1 };
   var ATTRS = {
     img: ['src', 'width', 'height'], a: ['href'], span: ['style'],
-    table: ['data-widths', 'data-fullwidth'],
+    table: ['data-widths', 'data-heights', 'data-fullwidth'],
     // W-10：td/th 的 style 必须保留，否则 Mac 老笔记的 style="background-color:#…" 一编辑就丢底色。
     // Core 的 RichTextTableCodec.BackgroundHex 已兼容 style，清洗时把 background-color 归一化为 data-bg。
-    td: ['data-align', 'data-bg', 'style'], th: ['data-align', 'data-bg', 'style'], li: ['data-level']
+    td: ['data-align', 'data-valign', 'data-bg', 'style'], th: ['data-align', 'data-valign', 'data-bg', 'style'], li: ['data-level']
   };
   var SIZES = { '1': 11, '2': 12, '3': 13, '4': 14, '5': 16, '6': 18, '7': 40 };
 
@@ -315,17 +416,86 @@ public static class EditorHtml
     }, 350);
   }
 
-  function applyCellStyles() {
-    var cells = editor.querySelectorAll('td[data-bg], td[data-align], th[data-bg], th[data-align]');
-    for (var i = 0; i < cells.length; i++) {
-      var bg = cells[i].getAttribute('data-bg');
-      var align = cells[i].getAttribute('data-align');
-      if (bg) cells[i].style.backgroundColor = bg;
-      if (align) cells[i].style.textAlign = align;
+  // data-widths / data-heights 是跨端受控属性：这里只负责把它们渲染成 CSS 尺寸，
+  // 拖拽结束时也只改这两个属性，写盘仍由 Core 的 RichTextTableCodec 归一化。
+  function numberList(raw) {
+    if (!raw) return [];
+    return raw.split(',').map(function (piece) {
+      var value = parseFloat(piece);
+      return isFinite(value) && value > 0 ? value : 0;
+    });
+  }
+
+  function formatNumbers(values) {
+    return values.map(function (value) {
+      return value.toFixed(1).replace(/\.0$/, '');
+    }).join(',');
+  }
+
+  function columnWidths(table) {
+    var firstRow = table.querySelector('tr');
+    if (!firstRow) return [];
+    return Array.prototype.map.call(firstRow.children, function (cell) {
+      return cell.getBoundingClientRect().width;
+    });
+  }
+
+  function rowHeights(table) {
+    var rows = table.querySelectorAll('tr');
+    var heights = numberList(table.getAttribute('data-heights'));
+    return Array.prototype.map.call(rows, function (row, index) {
+      return heights[index] || row.getBoundingClientRect().height;
+    });
+  }
+
+  function applyTableGeometry() {
+    var tables = editor.querySelectorAll('table');
+    for (var t = 0; t < tables.length; t++) {
+      var table = tables[t];
+      var rows = table.querySelectorAll('tr');
+      if (!rows.length) continue;
+      var columnCount = rows[0].children.length;
+      var weights = numberList(table.getAttribute('data-widths'));
+      var fullWidth = table.getAttribute('data-fullwidth') !== '0';
+      for (var r = 0; r < rows.length; r++) {
+        var cells = rows[r].children;
+        for (var c = 0; c < cells.length; c++) {
+          if (weights.length === columnCount && weights.every(function (w) { return w > 0; })) {
+            cells[c].style.width = fullWidth
+              ? (weights[c] * 100).toFixed(3) + '%'
+              : (weights[c] * 100 * columnCount).toFixed(1) + 'px';
+          } else {
+            cells[c].style.width = '';
+          }
+          cells[c].style.minWidth = '40px';
+        }
+      }
+      var heights = numberList(table.getAttribute('data-heights'));
+      for (var r2 = 0; r2 < rows.length; r2++) {
+        for (var c2 = 0; c2 < rows[r2].children.length; c2++) {
+          rows[r2].children[c2].style.height = heights[r2]
+            ? heights[r2].toFixed(1) + 'px' : '';
+        }
+      }
     }
   }
 
+  function applyCellStyles() {
+    var cells = editor.querySelectorAll('td[data-bg], td[data-align], td[data-valign], th[data-bg], th[data-align], th[data-valign]');
+    for (var i = 0; i < cells.length; i++) {
+      var bg = cells[i].getAttribute('data-bg');
+      var align = cells[i].getAttribute('data-align');
+      var valign = cells[i].getAttribute('data-valign');
+      if (bg) cells[i].style.backgroundColor = bg;
+      if (align) cells[i].style.textAlign = align;
+      cells[i].style.verticalAlign = valign || 'top';
+    }
+    applyTableGeometry();
+  }
+
   editor.addEventListener('input', changed);
+  // 打字 / execCommand 走浏览器原生 undo，自建表格撤销栈让位
+  editor.addEventListener('input', function () { undoPending = false; });
   // 点击编辑区获得焦点时通知宿主关闭工具条浮窗（浮窗 NOACTIVATE 后无失焦事件，靠这里补点外部关闭）
   editor.addEventListener('focus', function () { post({ type: 'editorFocus' }); });
   editor.addEventListener('blur', function () {
@@ -400,6 +570,11 @@ public static class EditorHtml
   editor.addEventListener('keydown', function (event) {
     var key = (event.key || '').toLowerCase();
     var mod = event.ctrlKey || event.metaKey;
+    // 自建表格撤销栈优先：没有待撤销的表格操作时，交回浏览器原生 undo（打字/格式化）
+    if (mod && !event.altKey && !event.shiftKey && key === 'z' && applyUndo()) {
+      event.preventDefault();
+      return;
+    }
     if (mod && !event.altKey && (key === 'b' || key === 'i' || key === 'u' || key === 's')) {
       event.preventDefault();
       var cmd = key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'u' ? 'underline' : 'strikeThrough';
@@ -485,6 +660,393 @@ public static class EditorHtml
     return cell ? cell.parentNode : null;
   }
 
+  // 从任意节点往上找到所属的 td/th
+  function cellOf(node) {
+    while (node && node.nodeType !== 1) node = node.parentNode;
+    while (node && node !== editor) {
+      var tag = node.tagName ? node.tagName.toLowerCase() : '';
+      if (tag === 'td' || tag === 'th') return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  // 选区跨多个单元格时返回拖选矩形内的全部 td/th（含 drag 反向选择）；
+  // 只有一个光标 / 选区在同一格内 / 跨表时退回单格，保证旧行为不变。
+  function selectedCells() {
+    var sel = window.getSelection();
+    if (!sel || !sel.anchorNode) return [];
+    var anchor = cellOf(sel.anchorNode);
+    if (!anchor) return [];
+    var focus = sel.focusNode ? cellOf(sel.focusNode) : null;
+    if (!focus || focus === anchor) return [anchor];
+    var table = anchor.closest('table');
+    if (!table || focus.closest('table') !== table) return [anchor];
+    var rows = table.querySelectorAll('tr');
+    var ar = anchor.parentNode, fr = focus.parentNode;
+    var ri1 = Array.prototype.indexOf.call(rows, ar);
+    var ri2 = Array.prototype.indexOf.call(rows, fr);
+    var ci1 = Array.prototype.indexOf.call(ar.children, anchor);
+    var ci2 = Array.prototype.indexOf.call(fr.children, focus);
+    if (ri1 < 0 || ri2 < 0 || ci1 < 0 || ci2 < 0) return [anchor];
+    var r0 = Math.min(ri1, ri2), r1 = Math.max(ri1, ri2);
+    var c0 = Math.min(ci1, ci2), c1 = Math.max(ci1, ci2);
+    var result = [];
+    for (var r = r0; r <= r1; r++) {
+      for (var c = c0; c <= c1; c++) {
+        if (rows[r].children[c]) result.push(rows[r].children[c]);
+      }
+    }
+    return result.length ? result : [anchor];
+  }
+
+  // ── 表格操作的撤销栈 ────────────────────────────────────────────────
+  // 浏览器的原生 undo 只记录 execCommand / 打字，角标菜单用 DOM API 改表格不进栈，
+  // 所以这里自建快照栈。快照同时记住光标所在表格与单元格序号，撤销后把光标放回去。
+  var undoStack = [];
+  var undoPending = false;
+
+  function snapshotUndo() {
+    try {
+      var cell = currentCell();
+      var table = cell && cell.closest ? cell.closest('table') : null;
+      var tableIndex = table
+        ? Array.prototype.indexOf.call(editor.querySelectorAll('table'), table) : -1;
+      var cellIndex = table && cell
+        ? Array.prototype.indexOf.call(table.querySelectorAll('td, th'), cell) : -1;
+      undoStack.push({ html: clean(), tableIndex: tableIndex, cellIndex: cellIndex });
+      if (undoStack.length > 50) undoStack.shift();
+      undoPending = true;
+    } catch (ignored) {}
+  }
+
+  function applyUndo() {
+    if (!undoPending || !undoStack.length) return false;
+    var snap = undoStack.pop();
+    undoPending = undoStack.length > 0;
+    editor.innerHTML = snap.html;
+    applyCellStyles();
+    var table = snap.tableIndex >= 0 ? editor.querySelectorAll('table')[snap.tableIndex] : null;
+    var cell = table && snap.cellIndex >= 0
+      ? table.querySelectorAll('td, th')[snap.cellIndex] : null;
+    if (cell) placeCaret(cell);
+    updateCellHandle();
+    changed();
+    return true;
+  }
+
+  // ── 单元格右上角小箭头菜单 ──────────────────────────────────────────
+  // 光标落在 td/th 内才出现；菜单把原先「插入表格」里的行/列操作与「单元格对齐」
+  // 里的对齐、底色合并到一处。所有动作仍走 window.tn 的既有方法，写盘契约不变。
+  var CELL_COLORS = [
+    ['白', '#FFFFFF'], ['灰', '#F2F2F4'], ['深灰', '#D8D9DE'], ['石墨', '#B9BCC5'], ['铅', '#8E929B'],
+    ['肤', '#FBE4D6'], ['奶黄', '#FCEFB4'], ['浅绿', '#DCEFD8'], ['浅青', '#D6EFF0'], ['浅蓝', '#D9E6F8'],
+    ['炭', '#5B5B60'], ['银', '#8B8F98'], ['紫', '#7A5AF8'], ['品红', '#C86DD7'], ['红', '#E5484D'],
+    ['橙', '#F59E42'], ['黄', '#F7CE46'], ['绿', '#35A45A'], ['青', '#2EB3AB'], ['蓝', '#2F7BEE'],
+  ];
+  var cellHandle = document.getElementById('tnCellHandle');
+  var colHandle = document.getElementById('tnColHandle');
+  var rowHandle = document.getElementById('tnRowHandle');
+  var cellMenu = document.getElementById('tnCellMenu');
+  var menuCell = null; // 打开菜单时锁定的单元格，避免点击菜单后选区漂移
+
+  function menuVisible() { return cellMenu.style.display === 'block'; }
+
+  function hideCellHandles() {
+    cellHandle.style.display = 'none';
+    colHandle.style.display = 'none';
+    rowHandle.style.display = 'none';
+  }
+
+  function updateCellHandle() {
+    var cell = currentCell();
+    if (!cell || loadingContent || editor.getAttribute('contenteditable') === 'false') {
+      hideCellHandles();
+      return;
+    }
+    var rect = cell.getBoundingClientRect();
+    // 单元格已滚出可视区就别把箭头钉在视口边上
+    if (rect.bottom < 0 || rect.top > window.innerHeight
+        || rect.right < 0 || rect.left > window.innerWidth) {
+      hideCellHandles();
+      return;
+    }
+    // 贴单元格右上角内侧：右缘往左 18px、上缘往下 3px（角标 14×11）
+    cellHandle.style.left = Math.max(0, rect.right - 18) + 'px';
+    cellHandle.style.top = Math.max(0, rect.top + 3) + 'px';
+    cellHandle.style.display = 'flex';
+    // 右缘 / 下缘的整条分割线：贯穿整张表，hover 时整条变深，表示拖整列 / 整行。
+    // 命中区 9px 便于抓取，视觉线由 ::after 画在偏移 4px 处（即贴着单元格边）。
+    var tableBox = cell.closest('table').getBoundingClientRect();
+    colHandle.style.left = (rect.right - 4) + 'px';
+    colHandle.style.top = tableBox.top + 'px';
+    colHandle.style.height = tableBox.height + 'px';
+    colHandle.style.display = 'block';
+    rowHandle.style.top = (rect.bottom - 4) + 'px';
+    rowHandle.style.left = tableBox.left + 'px';
+    rowHandle.style.width = tableBox.width + 'px';
+    rowHandle.style.display = 'block';
+  }
+
+  function closeCellMenu() {
+    cellMenu.style.display = 'none';
+    menuCell = null;
+  }
+
+  // 菜单项点击后把光标放回锁定单元格，确保 currentCell() 仍指向它。
+  function restoreCellCaret() {
+    if (!menuCell || !menuCell.parentNode) return;
+    var sel = window.getSelection();
+    var node = sel && sel.anchorNode;
+    while (node && node.nodeType !== 1) node = node.parentNode;
+    if (node && menuCell.contains(node)) return;
+    placeCaret(menuCell);
+  }
+
+  function menuAction(fn) {
+    return function () {
+      restoreCellCaret();
+      fn();
+      closeCellMenu();
+      updateCellHandle();
+    };
+  }
+
+  function menuItem(label, click) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tn-menu-item';
+    button.textContent = label;
+    // 阻止 mousedown 抢焦点：否则编辑区失焦，currentCell() 会拿不到单元格
+    button.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    button.addEventListener('click', click);
+    return button;
+  }
+
+  function menuSeparator() {
+    var line = document.createElement('div');
+    line.className = 'tn-menu-sep';
+    return line;
+  }
+
+  // 删除整表的二次确认：记住打开菜单时的单元格，确认时把光标放回再执行删除。
+  var confirmBox = document.getElementById('tnConfirm');
+  var confirmCallback = null;
+
+  function closeConfirm() {
+    confirmBox.style.display = 'none';
+    confirmCallback = null;
+  }
+
+  function openConfirm(callback) {
+    confirmCallback = callback;
+    confirmBox.style.display = 'flex';
+  }
+
+  var cancelButton = document.getElementById('tnConfirmCancel');
+  var okButton = document.getElementById('tnConfirmOk');
+  [cancelButton, okButton].forEach(function (button) {
+    button.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  });
+  cancelButton.addEventListener('click', closeConfirm);
+  okButton.addEventListener('click', function () {
+    var callback = confirmCallback;
+    closeConfirm();
+    if (callback) callback();
+  });
+  confirmBox.addEventListener('mousedown', function (e) {
+    if (e.target === confirmBox) { e.preventDefault(); closeConfirm(); }
+  });
+
+  function buildCellMenu() {
+    var groups = [
+      [
+        ['在上方插入行', function () { window.tn.insertRowAbove(); }],
+        ['在下方插入行', function () { window.tn.insertRow(); }],
+        ['在左侧插入列', function () { window.tn.insertColumnLeft(); }],
+        ['在右侧插入列', function () { window.tn.insertColumn(); }],
+      ],
+      [
+        ['删除当前行', function () { window.tn.removeRow(); }],
+        ['删除当前列', function () { window.tn.removeColumn(); }],
+        ['删除整个表格', function () {
+          restoreCellCaret();
+          var cell = menuCell;
+          closeCellMenu();
+          openConfirm(function () {
+            if (!cell || !cell.parentNode) return;
+            placeCaret(cell);
+            window.tn.removeTable();
+            updateCellHandle();
+          });
+        }],
+      ],
+    ];
+    groups.forEach(function (group, groupIndex) {
+      // 插入组与删除组之间加一条分割线（「删除当前行」之上）
+      if (groupIndex > 0) cellMenu.appendChild(menuSeparator());
+      group.forEach(function (pair) {
+        cellMenu.appendChild(menuItem(pair[0], menuAction(pair[1])));
+      });
+    });
+
+    // 对齐项不放进这里，避免菜单过长；仍可从工具条「单元格对齐」浮窗设置。
+    cellMenu.appendChild(menuSeparator());
+    var label = document.createElement('div');
+    label.className = 'tn-menu-label';
+    label.textContent = '单元格底色（20 色）';
+    cellMenu.appendChild(label);
+    var grid = document.createElement('div');
+    grid.className = 'tn-color-grid';
+    CELL_COLORS.forEach(function (pair) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'tn-color-chip';
+      chip.style.background = pair[1];
+      chip.title = pair[0] + ' ' + pair[1];
+      chip.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      chip.addEventListener('click', menuAction(function () {
+        window.tn.setCellBackground(pair[1]);
+      }));
+      grid.appendChild(chip);
+    });
+    cellMenu.appendChild(grid);
+    cellMenu.appendChild(menuItem('清除单元格底色', menuAction(function () {
+      window.tn.setCellBackground('#FFFFFF');
+    })));
+  }
+
+  function openCellMenu() {
+    var cell = currentCell();
+    if (!cell) return;
+    menuCell = cell;
+    restoreCellCaret();
+    cellMenu.style.display = 'block';
+    var hr = cellHandle.getBoundingClientRect();
+    var mr = cellMenu.getBoundingClientRect();
+    var vw = document.documentElement.clientWidth;
+    var vh = document.documentElement.clientHeight;
+    var x = hr.right - mr.width;   // 菜单右缘贴箭头右缘，向左展开
+    var y = hr.bottom + 2;
+    if (x < 4) x = 4;
+    if (x + mr.width > vw - 4) x = vw - mr.width - 4;
+    if (y + mr.height > vh - 4) {
+      y = hr.top - mr.height - 2;  // 下方放不下则翻到箭头上方
+      if (y < 4) y = 4;
+    }
+    cellMenu.style.left = x + 'px';
+    cellMenu.style.top = y + 'px';
+  }
+
+  buildCellMenu();
+
+  // ── 列宽 / 行高拖拽 ──────────────────────────────────────────────────
+  // 列宽调整相邻两列、总宽不变，这样权重归一化后 repeat 渲染仍得到同样的像素宽。
+  var dragState = null;
+
+  function beginResize(kind, event) {
+    var cell = currentCell();
+    if (!cell) return;
+    var table = cell.closest('table');
+    if (!table) return;
+    var row = cell.parentNode;
+    var rows = table.querySelectorAll('tr');
+    var colIndex = Array.prototype.indexOf.call(row.children, cell);
+    var rowIndex = Array.prototype.indexOf.call(rows, row);
+    if (colIndex < 0 || rowIndex < 0) return;
+    dragState = {
+      kind: kind, table: table, cell: cell,
+      colIndex: colIndex, rowIndex: rowIndex,
+      x: event.clientX, y: event.clientY,
+      widths: columnWidths(table), heights: rowHeights(table),
+      snapped: false, handle: kind === 'col' ? colHandle : rowHandle,
+    };
+    dragState.handle.classList.add('dragging');
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  document.addEventListener('mousemove', function (event) {
+    if (!dragState) return;
+    var dx = event.clientX - dragState.x;
+    var dy = event.clientY - dragState.y;
+    if (!dragState.snapped && Math.abs(dragState.kind === 'col' ? dx : dy) < 2) return;
+    if (!dragState.snapped) { snapshotUndo(); dragState.snapped = true; }
+
+    if (dragState.kind === 'col') {
+      var widths = dragState.widths.slice();
+      var index = dragState.colIndex;
+      var neighbor = index + 1 < widths.length ? index + 1 : index - 1;
+      if (neighbor < 0) return;
+      var min = 40;
+      var delta = Math.max(-(widths[neighbor] - min),
+                           Math.min(widths[index] - min, dx));
+      if (Math.abs(delta) < 0.5) return;
+      widths[index] += delta;
+      widths[neighbor] -= delta;
+      var total = widths.reduce(function (a, b) { return a + b; }, 0);
+      if (total <= 0) return;
+      dragState.table.setAttribute('data-widths', widths.map(function (width) {
+        var weight = (width / total).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+        return weight;
+      }).join(','));
+    } else {
+      var heights = dragState.heights.slice();
+      var next = Math.max(24, heights[dragState.rowIndex] + dy);
+      if (Math.abs(next - heights[dragState.rowIndex]) < 0.5) return;
+      heights[dragState.rowIndex] = next;
+      dragState.table.setAttribute('data-heights', formatNumbers(heights));
+    }
+    applyCellStyles();
+  });
+
+  document.addEventListener('mouseup', function () {
+    if (!dragState) return;
+    dragState.handle.classList.remove('dragging');
+    var didChange = dragState.snapped;
+    dragState = null;
+    if (didChange) { applyCellStyles(); changed(); }
+    updateCellHandle();
+  });
+
+  colHandle.addEventListener('mousedown', function (e) { beginResize('col', e); });
+  rowHandle.addEventListener('mousedown', function (e) { beginResize('row', e); });
+
+  cellHandle.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  cellHandle.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (menuVisible()) closeCellMenu(); else openCellMenu();
+  });
+  cellMenu.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  document.addEventListener('mousedown', function (e) {
+    if (!menuVisible()) return;
+    if (cellMenu.contains(e.target) || cellHandle.contains(e.target)) return;
+    closeCellMenu();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (confirmBox.style.display === 'flex') {
+      e.preventDefault(); e.stopPropagation(); closeConfirm(); return;
+    }
+    if (menuVisible()) { e.stopPropagation(); closeCellMenu(); }
+  }, true);
+  document.addEventListener('selectionchange', updateCellHandle);
+  document.addEventListener('scroll', function (e) {
+    if (menuVisible() && !(e.target && cellMenu.contains(e.target))) closeCellMenu();
+    updateCellHandle();
+  }, true);
+  window.addEventListener('resize', function () { closeCellMenu(); updateCellHandle(); });
+  editor.addEventListener('keydown', function () { if (menuVisible()) closeCellMenu(); });
+  editor.addEventListener('keyup', updateCellHandle);
+  editor.addEventListener('mouseup', updateCellHandle);
+  // 删除行 / 列 / 整表后 DOM 变化，箭头需随之消失或归位
+  try {
+    new MutationObserver(updateCellHandle).observe(editor, {
+      childList: true, subtree: true,
+      attributes: true, attributeFilter: ['contenteditable'],
+    });
+  } catch (ignored) {}
+
   // 切换段样式（标题/正文）时清掉当前块内所有 inline font-size，
   // 避免之前手动设的字号盖过标题 CSS 字号（h1 40 / h2 32 / h3 24 / h4 18 / 正文 14）。
   // 只清字号，保留 color / background-color 等其它行内样式（对齐 Mac 保留文字颜色）。
@@ -514,6 +1076,77 @@ public static class EditorHtml
         span.parentNode.removeChild(span);
       }
     }
+  }
+
+  // 行/列插入共用的实现：before=true 插到当前行列之前，false 插到之后。
+  // 注意 tr 被浏览器包进隐式 tbody，必须用 row.parentNode 做 insertBefore。
+  function insertRowAt(row, before) {
+    var table = row.closest('table');
+    if (!table) return;
+    if (table.querySelectorAll('tr').length >= 32) {
+      fail('操作失败', '表格最多 32 行。', 'table');
+      diag('table', '撞到 32 行上限');
+      return;
+    }
+    snapshotUndo();
+    // 已有行高时给新行插一个当前行高，避免整张表的行高设置被清空
+    var heights = numberList(table.getAttribute('data-heights'));
+    if (heights.length) {
+      var rowIndex = Array.prototype.indexOf.call(row.parentNode.querySelectorAll('tr'), row);
+      heights.splice(before ? rowIndex : rowIndex + 1, 0, row.getBoundingClientRect().height);
+      table.setAttribute('data-heights', formatNumbers(heights));
+    }
+    var source = Array.prototype.slice.call(row.querySelectorAll('td, th'));
+    var fresh = document.createElement('tr');
+    for (var i = 0; i < source.length; i++) {
+      var cell = document.createElement('td');
+      cell.innerHTML = '<p><br></p>';
+        var align = source[i].getAttribute('data-align');
+        var valign = source[i].getAttribute('data-valign');
+        var bg = source[i].getAttribute('data-bg');
+        if (align) cell.setAttribute('data-align', align);
+        if (valign) cell.setAttribute('data-valign', valign);
+        if (bg) cell.setAttribute('data-bg', bg);
+      fresh.appendChild(cell);
+    }
+    row.parentNode.insertBefore(fresh, before ? row : row.nextSibling);
+    applyCellStyles();
+    changed();
+  }
+
+  function insertColumnAt(cell, before) {
+    var table = cell.closest('table');
+    if (!table) return;
+    var rows = table.querySelectorAll('tr');
+    if (rows.length && rows[0].children.length >= 100) {
+      fail('操作失败', '表格最多 100 列。', 'table');
+      diag('table', '撞到 100 列上限');
+      return;
+    }
+    snapshotUndo();
+    var index = Array.prototype.indexOf.call(cell.parentNode.children, cell);
+    for (var i = 0; i < rows.length; i++) {
+      var fresh = document.createElement('td');
+      fresh.innerHTML = '<p><br></p>';
+      // 新列统一沿用「光标所在列」的样式：无论左插还是右插，插入点旁边
+      // 的既有格都是 rows[i].children[index]（当前行即光标格本身）。
+      // 之前左插时因 adjacent === cell 被跳过、右插时误取 index-1，
+      // 导致当前行新增格丢失底色/对齐。
+      var sourceCell = rows[i].children[index];
+      if (sourceCell) {
+        var align = sourceCell.getAttribute('data-align');
+        var valign = sourceCell.getAttribute('data-valign');
+        var bg = sourceCell.getAttribute('data-bg');
+        if (align) fresh.setAttribute('data-align', align);
+        if (valign) fresh.setAttribute('data-valign', valign);
+        if (bg) fresh.setAttribute('data-bg', bg);
+      }
+      rows[i].insertBefore(fresh, before ? rows[i].children[index] : (rows[i].children[index + 1] || null));
+    }
+    // 列数变化后旧权重失效，交回 Core 重新等分
+    table.removeAttribute('data-widths');
+    applyCellStyles();
+    changed();
   }
 
   window.tn = {
@@ -547,6 +1180,8 @@ public static class EditorHtml
         loadingContent = false;
         loadingBar.classList.remove('on');
         editor.contentEditable = readOnly ? 'false' : 'true';
+        undoStack = []; undoPending = false;
+        updateCellHandle();
         show();
         reveal();
         post({ type: 'loaded', html: baseline });
@@ -653,56 +1288,22 @@ public static class EditorHtml
     insertRow: function () {
       var row = currentRow();
       if (!row) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
-      var table = row.closest('table');
-      if (table.querySelectorAll('tr').length >= 32) {
-        fail('操作失败', '表格最多 32 行。', 'table');
-        diag('table', '撞到 32 行上限');
-        return;
-      }
-      var source = Array.prototype.slice.call(row.querySelectorAll('td, th'));
-      var fresh = document.createElement('tr');
-      for (var i = 0; i < source.length; i++) {
-        var cell = document.createElement('td');
-        cell.innerHTML = '<p><br></p>';
-        // W-32：沿用相邻行的对齐与底色
-        var align = source[i].getAttribute('data-align');
-        var bg = source[i].getAttribute('data-bg');
-        if (align) cell.setAttribute('data-align', align);
-        if (bg) cell.setAttribute('data-bg', bg);
-        fresh.appendChild(cell);
-      }
-      table.insertBefore(fresh, row.nextSibling);
-      applyCellStyles();
-      changed();
+      insertRowAt(row, false);
+    },
+    insertRowAbove: function () {
+      var row = currentRow();
+      if (!row) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
+      insertRowAt(row, true);
     },
     insertColumn: function () {
       var cell = currentCell();
       if (!cell) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
-      var table = cell.closest('table');
-      if (!table) return;
-      var rows = table.querySelectorAll('tr');
-      if (rows.length && rows[0].children.length >= 100) {
-        fail('操作失败', '表格最多 100 列。', 'table');
-        diag('table', '撞到 100 列上限');
-        return;
-      }
-      var index = Array.prototype.indexOf.call(cell.parentNode.children, cell);
-      for (var i = 0; i < rows.length; i++) {
-        var fresh = document.createElement('td');
-        fresh.innerHTML = '<p><br></p>';
-        var adjacent = rows[i].children[Math.max(0, index - 1)];
-        if (adjacent && adjacent !== cell) {
-          var align = adjacent.getAttribute('data-align');
-          var bg = adjacent.getAttribute('data-bg');
-          if (align) fresh.setAttribute('data-align', align);
-          if (bg) fresh.setAttribute('data-bg', bg);
-        }
-        rows[i].insertBefore(fresh, rows[i].children[index + 1] || null);
-      }
-      // W-32：列数变化后旧权重失效，交回 Core 重新等分
-      table.removeAttribute('data-widths');
-      applyCellStyles();
-      changed();
+      insertColumnAt(cell, false);
+    },
+    insertColumnLeft: function () {
+      var cell = currentCell();
+      if (!cell) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
+      insertColumnAt(cell, true);
     },
     removeRow: function () {
       var row = currentRow();
@@ -710,6 +1311,14 @@ public static class EditorHtml
       if (row.parentNode.querySelectorAll('tr').length <= 1) {
         fail('操作失败', '表格至少需要保留一行。', 'table');
         return;
+      }
+      snapshotUndo();
+      var table = row.closest('table');
+      var heights = numberList(table && table.getAttribute('data-heights'));
+      if (heights.length) {
+        var rowIndex = Array.prototype.indexOf.call(row.parentNode.querySelectorAll('tr'), row);
+        heights.splice(rowIndex, 1);
+        table.setAttribute('data-heights', formatNumbers(heights));
       }
       row.parentNode.removeChild(row);
       diag('table', '删除一行');
@@ -725,6 +1334,7 @@ public static class EditorHtml
         fail('操作失败', '表格至少需要保留一列。', 'table');
         return;
       }
+      snapshotUndo();
       for (var i = 0; i < rows.length; i++) {
         if (rows[i].children[index]) rows[i].removeChild(rows[i].children[index]);
       }
@@ -738,6 +1348,7 @@ public static class EditorHtml
       if (!cell) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
       var table = cell.closest('table');
       if (table && table.parentNode) {
+        snapshotUndo();
         table.parentNode.removeChild(table);
         diag('table', '删除整表');
         changed();
@@ -748,27 +1359,47 @@ public static class EditorHtml
       if (!cell) return;
       var table = cell.closest('table');
       if (!table) return;
+      snapshotUndo();
       // W-08：满宽=移除属性（契约默认），固定宽=写 "0"；"1" 是非法值
       if (value === '1' || value === 'full' || value === true) table.removeAttribute('data-fullwidth');
       else table.setAttribute('data-fullwidth', '0');
+      applyCellStyles();
       changed();
     },
     setCellAlign: function (value) {
-      var cell = currentCell();
-      if (!cell) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
+      var cells = selectedCells();
+      if (!cells.length) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
+      snapshotUndo();
       // W-42：契约规定「左对齐＝不写属性」
-      if (value === 'left' || !value) cell.removeAttribute('data-align');
-      else cell.setAttribute('data-align', value);
-      cell.style.textAlign = value === 'left' ? '' : value;
+      cells.forEach(function (cell) {
+        if (value === 'left' || !value) cell.removeAttribute('data-align');
+        else cell.setAttribute('data-align', value);
+        cell.style.textAlign = value === 'left' ? '' : value;
+      });
+      changed();
+    },
+    setCellVAlign: function (value) {
+      var cells = selectedCells();
+      if (!cells.length) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
+      snapshotUndo();
+      // 顶部是默认值，不写属性
+      cells.forEach(function (cell) {
+        if (value === 'top' || !value) cell.removeAttribute('data-valign');
+        else cell.setAttribute('data-valign', value);
+        cell.style.verticalAlign = value === 'top' ? '' : value;
+      });
       changed();
     },
     setCellBackground: function (value) {
-      var cell = currentCell();
-      if (!cell) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
+      var cells = selectedCells();
+      if (!cells.length) { fail('操作失败', '请先把光标放到表格单元格内。', 'table'); return; }
+      snapshotUndo();
       // W-42：清除底色＝移除属性，不写 data-bg="#FFFFFF"
-      if (!value || value === '#FFFFFF') cell.removeAttribute('data-bg');
-      else cell.setAttribute('data-bg', value);
-      cell.style.backgroundColor = !value || value === '#FFFFFF' ? '' : value;
+      cells.forEach(function (cell) {
+        if (!value || value === '#FFFFFF') cell.removeAttribute('data-bg');
+        else cell.setAttribute('data-bg', value);
+        cell.style.backgroundColor = !value || value === '#FFFFFF' ? '' : value;
+      });
       changed();
     }
   };

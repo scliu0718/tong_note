@@ -5,7 +5,7 @@ namespace Tonote.Core;
 
 /// <summary>
 /// 表格 ↔ 受控 HTML。单元格复用正文那一套段落标签，保证加粗、颜色、换段与普通笔记同一条编解码路径。
-/// <table data-widths="0.28,0.72" data-fullwidth="0"><tr><td data-align="center" data-bg="#F2F2F4">…</td></tr></table>
+/// <table data-widths="0.28,0.72" data-heights="32,48" data-fullwidth="0"><tr><td data-align="center" data-valign="middle" data-bg="#F2F2F4">…</td></tr></table>
 /// </summary>
 public static class RichTextTableCodec
 {
@@ -15,6 +15,9 @@ public static class RichTextTableCodec
         var weights = table.EncodedWeights;
         if (weights != null)
             html.Append(" data-widths=\"").Append(RichTextHtmlCodec.EscapeAttribute(weights)).Append('"');
+        var heights = table.EncodedHeights;
+        if (heights != null)
+            html.Append(" data-heights=\"").Append(RichTextHtmlCodec.EscapeAttribute(heights)).Append('"');
         // 满宽是默认值，不写属性，保证老笔记编码结果与之前完全一致
         if (!table.FullWidth)
             html.Append(" data-fullwidth=\"0\"");
@@ -32,7 +35,11 @@ public static class RichTextTableCodec
                 var background = cell.BackgroundHex == null
                     ? ""
                     : $" data-bg=\"{RichTextHtmlCodec.EscapeAttribute(cell.BackgroundHex)}\"";
-                html.Append("<td").Append(align).Append(background).Append('>')
+                // 顶部是默认值，不写属性，保证老笔记编码结果与之前一致
+                var valign = cell.VerticalAlignment == RichTextCellVerticalAlignment.top
+                    ? ""
+                    : $" data-valign=\"{cell.VerticalAlignment}\"";
+                html.Append("<td").Append(align).Append(valign).Append(background).Append('>')
                     .Append(inner).Append("</td>");
             }
 
@@ -59,7 +66,8 @@ public static class RichTextTableCodec
                     .ToList();
                 cells.Add(new RichTextTableCell(blocks,
                     RichTextCellAlignmentText.FromHtmlAttributes(cellElement.Attributes),
-                    BackgroundHex(cellElement.Attributes)));
+                    BackgroundHex(cellElement.Attributes),
+                    verticalAlignment: RichTextCellVerticalAlignmentText.FromHtmlAttributes(cellElement.Attributes)));
             }
 
             if (cells.Count > 0)
@@ -69,8 +77,11 @@ public static class RichTextTableCodec
         var columnCount = Math.Max(rows.Count == 0 ? 1 : rows.Max(row => row.Count), 1);
         attributes.TryGetValue("data-widths", out var rawWeights);
         var weights = RichTextTable.Weights(rawWeights, columnCount);
+        var heights = RichTextTable.Heights(
+            attributes.TryGetValue("data-heights", out var rawHeights) ? rawHeights : null,
+            rows.Count);
         var fullWidth = !attributes.TryGetValue("data-fullwidth", out var full) || full != "0";
-        return new RichTextTable(rows, weights, fullWidth);
+        return new RichTextTable(rows, weights, fullWidth, heights);
     }
 
     private static IEnumerable<HtmlNode.ElementNode> RowNodes(List<HtmlNode> nodes)

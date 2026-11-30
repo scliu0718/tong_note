@@ -106,11 +106,18 @@ public sealed class RichTextEditor : UserControl
         _loadGuardTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _loadGuardTimer.Tick += (_, _) =>
         {
-            // 兜底：5 秒还没收到 'loaded'。绝不能直接把编辑区亮出来——此时里面可能还是上一篇的内容，
-            // 用户一输入就会写进当前这篇。只有内容已经转换好时才重新下发一次，由网页写入后自行显示；
-            // 内容还在转换（超长笔记）就继续等，下一个 5 秒再查。
+            // 兜底：5 秒还没收到 'loaded'。只有内容已经转换好才处理；超长笔记还在转换就下个 5 秒再查。
             if (_webFailed) { EndLoading(); return; }
-            if (_pendingHtml != null && _host.IsReady) PushContent();
+            if (_pendingHtml == null || !_host.IsReady) return;
+            PushContent();
+            // 关键：PushContent 里的 setContent → show() 带 token === loadToken 判断，
+            // 多次 PushContent / 崩溃恢复后 token 错乱时 show 不生效，编辑区会永久停在
+            // visibility:hidden（内容其实已在 DOM，所以字数仍会回传）。这里内容已下发，
+            // 直接强制显示当前这篇，绕过 token 判断——不会露出上一篇，因为 _pendingHtml 已是当前笔记。
+            _ = _host.ExecuteScriptAsync(
+                "var e=document.getElementById('editor'); if(e) e.style.visibility='visible';"
+                + "var l=document.getElementById('tnLoading'); if(l) l.classList.remove('on');");
+            EndLoading();
         };
         _loadGuardTimer.Start();
     }
@@ -699,13 +706,10 @@ public sealed class RichTextEditor : UserControl
             grid.Children.Add(cell);
         }
         var actions = new StackPanel { Spacing = 2 };
+        // 行/列的增删已移到「单元格右上角小箭头」菜单（光标进入单元格才出现），
+        // 这里只留插入表格本身与整表宽度设置。
         foreach (var (label, action) in new (string, Action)[]
         {
-            ("在下方插入行", () => Run("insertRow")),
-            ("在右侧插入列", () => Run("insertColumn")),
-            ("删除当前行", () => Run("removeRow")),
-            ("删除当前列", () => Run("removeColumn")),
-            ("删除整个表格", () => Run("removeTable")),
             // W-08：满宽 = 移除 data-fullwidth 属性（契约默认）；固定宽 = 写 "0"
             ("匹配笔记宽度", () => Run("setFullWidth", "1")),
             ("固定列宽（每列 100px）", () => Run("setFullWidth", "0")),
@@ -737,6 +741,15 @@ public sealed class RichTextEditor : UserControl
         {
             var align = value;
             stack.Children.Add(MenuOption(label, () => { Run("setCellAlign", align); ClosePopover(); }));
+        }
+        stack.Children.Add(Ui.Hairline());
+        foreach (var (label, value) in new[]
+        {
+            ("顶部对齐", "top"), ("垂直居中", "middle"), ("底部对齐", "bottom"),
+        })
+        {
+            var valign = value;
+            stack.Children.Add(MenuOption(label, () => { Run("setCellVAlign", valign); ClosePopover(); }));
         }
         stack.Children.Add(Ui.Hairline());
         stack.Children.Add(Ui.Text("单元格底色（20 色）", 11, null, Palette.TextTertiary));
@@ -830,6 +843,7 @@ public sealed class RichTextEditor : UserControl
     }
 
     private bool _recovering;
+    private DispatcherTimer? _recoverTimer;
 
     /// <summary>WebView2 崩溃并已自动恢复、页面重新就绪后触发；宿主应重新载入当前笔记。</summary>
     public event Action? WebRecovered;
@@ -845,6 +859,19 @@ public sealed class RichTextEditor : UserControl
         _loadingContent = false;
         _loadGuardTimer?.Stop();
         StatusChanged?.Invoke("编辑器已自动恢复");
+        // 兜底：若页面就绪的 'ready' 消息因故没回来，_recovering 会一直为 true，
+        // 导致 OnWebMessage 里的 PushContent 被永久跳过、编辑区白屏。超时后主动重发一次恢复请求。
+        _recoverTimer?.Stop();
+        _recoverTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _recoverTimer.Tick += (_, _) =>
+        {
+            _recoverTimer.Stop();
+            if (!_recovering) return;
+            DiagnosticLog.Write("editor", "WebView2 恢复等待 ready 超时，主动重载当前笔记");
+            _recovering = false;
+            WebRecovered?.Invoke();
+        };
+        _recoverTimer.Start();
     }
 
     private void OnReady()
@@ -884,6 +911,7 @@ public sealed class RichTextEditor : UserControl
                 if (_recovering)
                 {
                     _recovering = false;
+                    _recoverTimer?.Stop();
                     WebRecovered?.Invoke();
                     return;
                 }
