@@ -114,9 +114,7 @@ public sealed class RichTextEditor : UserControl
             // 多次 PushContent / 崩溃恢复后 token 错乱时 show 不生效，编辑区会永久停在
             // visibility:hidden（内容其实已在 DOM，所以字数仍会回传）。这里内容已下发，
             // 直接强制显示当前这篇，绕过 token 判断——不会露出上一篇，因为 _pendingHtml 已是当前笔记。
-            _ = _host.ExecuteScriptAsync(
-                "var e=document.getElementById('editor'); if(e) e.style.visibility='visible';"
-                + "var l=document.getElementById('tnLoading'); if(l) l.classList.remove('on');");
+            ForceShowEditor();
             EndLoading();
         };
         _loadGuardTimer.Start();
@@ -858,6 +856,11 @@ public sealed class RichTextEditor : UserControl
         _currentBody = "";
         _loadingContent = false;
         _loadGuardTimer?.Stop();
+        // 崩溃前如果正卡在 BeginLoading 的隐藏态，页面重建后没人再把 visibility 亮回来：
+        // 这里不依赖 _pendingHtml（崩溃时它是 null），直接强制显示当前 DOM + 关掉载入遮罩，
+        // 避免「内容在 DOM、字数也在，但编辑区一片空白」。后续 LoadNote 会重写正确内容。
+        // 崩溃瞬间 _host.IsReady 可能已被置 false，传 false 让脚本发到仍在的 WebView。
+        ForceShowEditor(requireReady: false);
         StatusChanged?.Invoke("编辑器已自动恢复");
         // 兜底：若页面就绪的 'ready' 消息因故没回来，_recovering 会一直为 true，
         // 导致 OnWebMessage 里的 PushContent 被永久跳过、编辑区白屏。超时后主动重发一次恢复请求。
@@ -869,14 +872,28 @@ public sealed class RichTextEditor : UserControl
             if (!_recovering) return;
             DiagnosticLog.Write("editor", "WebView2 恢复等待 ready 超时，主动重载当前笔记");
             _recovering = false;
+            ForceShowEditor();
             WebRecovered?.Invoke();
         };
         _recoverTimer.Start();
     }
 
+    /// <summary>绕过 token 判断，强制把编辑区亮出来并关掉载入遮罩。崩溃恢复/兜底时用。</summary>
+    /// <param name="requireReady">true=仅页面就绪时执行（避免往已销毁的 WebView 发脚本）；崩溃瞬间传 false。</param>
+    private void ForceShowEditor(bool requireReady = true)
+    {
+        if (_webFailed || (requireReady && !_host.IsReady)) return;
+        _ = _host.ExecuteScriptAsync(
+            "var e=document.getElementById('editor'); if(e){e.style.visibility='visible';e.contentEditable='true';}"
+            + "var l=document.getElementById('tnLoading'); if(l) l.classList.remove('on');");
+    }
+
     private void OnReady()
     {
         _status.Text = "";
+        // 页面刚重建/就绪：先无条件亮出编辑区（此时是空白新页，没有旧内容误写风险），
+        // 再由 PushContent 写入当前笔记。避免 BeginLoading 的 hidden 在崩溃重建后残留。
+        ForceShowEditor();
         PushContent();
     }
 

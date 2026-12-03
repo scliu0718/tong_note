@@ -1047,17 +1047,23 @@ public static class EditorHtml
     });
   } catch (ignored) {}
 
+  // 光标所在的顶层块元素（p/h1..h6/blockquote/pre/ul/ol/table），用于段样式切换与状态同步。
+  function currentBlockElement() {
+    var sel = window.getSelection();
+    if (!sel || !sel.anchorNode) return null;
+    var block = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentNode;
+    while (block && block !== editor) {
+      if (block.nodeType === 1 && BLOCK[block.tagName.toLowerCase()]) return block;
+      block = block.parentNode;
+    }
+    return null;
+  }
+
   // 切换段样式（标题/正文）时清掉当前块内所有 inline font-size，
   // 避免之前手动设的字号盖过标题 CSS 字号（h1 40 / h2 32 / h3 24 / h4 18 / 正文 14）。
   // 只清字号，保留 color / background-color 等其它行内样式（对齐 Mac 保留文字颜色）。
   function clearBlockInlineFontSize() {
-    var sel = window.getSelection();
-    if (!sel || !sel.anchorNode) return;
-    var block = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentNode;
-    while (block && block !== editor) {
-      if (block.nodeType === 1 && BLOCK[block.tagName.toLowerCase()]) break;
-      block = block.parentNode;
-    }
+    var block = currentBlockElement();
     if (!block || block === editor) return;
     var spans = block.querySelectorAll('span[style]');
     for (var i = 0; i < spans.length; i++) {
@@ -1223,7 +1229,13 @@ public static class EditorHtml
     },
     block: function (tag) {
       editor.focus();
-      document.execCommand('formatBlock', false, tag);
+      // 引用 / 代码块再次点击时切回正文；标题等值保持原来的「点一次就应用」。
+      var target = tag;
+      if (tag === 'blockquote' || tag === 'pre') {
+        var current = currentBlockElement();
+        if (current && current.tagName.toLowerCase() === tag) target = 'p';
+      }
+      document.execCommand('formatBlock', false, target);
       // 对齐 Mac applyBlockStyle：切标题时清掉旧 inline 字号，让标题 CSS 字号生效；
       // 字号基准随块样式走，用户之后仍可手动用字号菜单改。
       clearBlockInlineFontSize();

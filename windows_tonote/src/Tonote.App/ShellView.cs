@@ -1439,11 +1439,11 @@ public sealed class ShellView : UserControl
             Child = body,
         };
         // 吊绳：任务卡片下方两根细线垂直连到备注面板顶部，像把面板「吊」在任务下面
-        // 链条图标原本是斜 45° 的两节链环，旋转 45° 后变成竖直下垂的链
+        // 链条图标原本是斜 45° 的两节链环，旋转 45° 后变成竖直下垂的链；颜色改灰黑更耐看
         var strings = new Grid { Height = 24 };
         foreach (var side in new[] { HorizontalAlignment.Left, HorizontalAlignment.Right })
         {
-            var chain = Icons.Render(Glyphs.Chain, 20, Palette.Brush(0x9FD6B8));
+            var chain = Icons.Render(Glyphs.Chain, 20, Palette.TextTertiary); // 中灰 #86868B，比灰黑浅两档
             chain.HorizontalAlignment = side;
             chain.VerticalAlignment = VerticalAlignment.Center;
             chain.Margin = side == HorizontalAlignment.Left ? new Thickness(120, 0, 0, 0) : new Thickness(0, 0, 120, 0);
