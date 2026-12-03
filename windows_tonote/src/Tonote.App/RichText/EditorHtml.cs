@@ -621,6 +621,26 @@ public static class EditorHtml
       }
       return;
     }
+    if (event.key === 'Enter' && !mod && !event.altKey) {
+      // 引用块内回车只换行、不另起引用；后续退出引用请点工具条「引用」。
+      var quote = currentBlockElement();
+      var selection = window.getSelection();
+      if (quote && quote.tagName.toLowerCase() === 'blockquote' &&
+          selection && selection.rangeCount && selection.isCollapsed) {
+        event.preventDefault();
+        var textRange = selection.getRangeAt(0);
+        textRange.deleteContents();
+        var breakNode = document.createElement('br');
+        textRange.insertNode(breakNode);
+        textRange.setStartAfter(breakNode);
+        textRange.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(textRange);
+        changed();
+        reportState();
+        return;
+      }
+    }
     if (event.key === 'Backspace') {
       var li = currentItem();
       if (li && window.getSelection().isCollapsed && li.textContent.trim() === '') {
@@ -1059,6 +1079,105 @@ public static class EditorHtml
     return null;
   }
 
+  // 按可见换行给块内文本编号：text 节点按字符计，<br> 算一个换行。
+  // 光标偏移也用同一套计数，才能同时覆盖代码块里的 \n 和引用里的 <br>。
+  function blockText(root) {
+    var text = '';
+    (function walk(node) {
+      if (node.nodeType === 3) { text += node.nodeValue; return; }
+      if (node.nodeType === 1 && node.tagName.toLowerCase() === 'br') { text += '\n'; return; }
+      for (var i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
+    })(root);
+    return text;
+  }
+
+  function textPoint(root, offset) {
+    var result = null;
+    (function walk(node) {
+      if (result || !node) return;
+      if (node.nodeType === 3) {
+        var length = node.nodeValue.length;
+        if (offset <= length) result = { node: node, offset: offset };
+        else offset -= length;
+        return;
+      }
+      if (node.nodeType === 1 && node.tagName.toLowerCase() === 'br') {
+        // Range 不能落在 <br> 的 offset=1，必须回到父节点用子节点下标定位。
+        var index = Array.prototype.indexOf.call(node.parentNode.childNodes, node);
+        if (offset <= 0) result = { node: node.parentNode, offset: index };
+        else if (offset === 1) result = { node: node.parentNode, offset: index + 1 };
+        else offset -= 1;
+        return;
+      }
+      for (var i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
+    })(root);
+    return result || { node: root, offset: root.childNodes.length };
+  }
+
+  // 行尾分隔符已归后段，前段末尾留下的那个换行要去掉，否则块内会多一空行。
+  function trimTrailingBreak(block) {
+    var last = block.lastChild;
+    if (!last) return;
+    if (last.nodeType === 1 && last.tagName.toLowerCase() === 'br') {
+      block.removeChild(last);
+    } else if (last.nodeType === 3 && /\n$/.test(last.nodeValue)) {
+      last.nodeValue = last.nodeValue.replace(/\n$/, '');
+      if (!last.nodeValue) block.removeChild(last);
+    }
+  }
+
+  // 把光标所在的一行移出代码块/引用块：当前行变成正文，其余行仍留在原块里。
+  function blockLineToParagraph(block, range) {
+    if (!range.collapsed || !block.parentNode) return false;
+    var caret = range.cloneRange();
+    caret.selectNodeContents(block);
+    caret.setEnd(range.startContainer, range.startOffset);
+    var beforeText = caret.cloneContents();
+    var beforeLength = 0;
+    (function count(node) {
+      if (node.nodeType === 3) beforeLength += node.nodeValue.length;
+      else if (node.nodeType === 1 && node.tagName.toLowerCase() === 'br') beforeLength += 1;
+      for (var i = 0; i < node.childNodes.length; i++) count(node.childNodes[i]);
+    })(beforeText);
+    var text = blockText(block);
+    var start = text.lastIndexOf('\n', beforeLength - 1) + 1;
+    var end = text.indexOf('\n', beforeLength);
+    if (end < 0) end = text.length;
+
+    var lineRange = document.createRange();
+    var lineStart = textPoint(block, start);
+    var lineEnd = end === text.length ? { node: block, offset: block.childNodes.length } : textPoint(block, end);
+    lineRange.setStart(lineStart.node, lineStart.offset);
+    lineRange.setEnd(lineEnd.node, lineEnd.offset);
+    var paragraph = document.createElement('p');
+    paragraph.appendChild(lineRange.extractContents());
+
+    var hasAfter = end < text.length;
+    var afterFragment = null;
+    if (hasAfter) {
+      var afterRange = document.createRange();
+      // 当前行与行尾分隔符已 extractContents 移除，后面内容从此时的 start+1 开始。
+      var afterStart = textPoint(block, start + 1); // 跳过行尾的 \n 或 <br>
+      afterRange.setStart(afterStart.node, afterStart.offset);
+      afterRange.setEnd(block, block.childNodes.length);
+      afterFragment = afterRange.extractContents();
+    }
+    trimTrailingBreak(block);
+    if (afterFragment) block.appendChild(afterFragment);
+
+    var parent = block.parentNode;
+    // 最后一行移出后，原块已空：连块一起删掉，否则残留的绿竖线/灰底看着还像引用。
+    var removeEmpty = !blockText(block).replace(/\s/g, '') && !block.querySelector('img');
+    var insertAt = removeEmpty ? block.nextSibling : (start === 0 ? block : block.nextSibling);
+    if (removeEmpty) parent.removeChild(block);
+    parent.insertBefore(paragraph, insertAt);
+
+    var point = textPoint(paragraph, Math.max(0, beforeLength - start));
+    range.setStart(point.node, point.offset);
+    range.collapse(true);
+    return true;
+  }
+
   // 切换段样式（标题/正文）时清掉当前块内所有 inline font-size，
   // 避免之前手动设的字号盖过标题 CSS 字号（h1 40 / h2 32 / h3 24 / h4 18 / 正文 14）。
   // 只清字号，保留 color / background-color 等其它行内样式（对齐 Mac 保留文字颜色）。
@@ -1229,12 +1348,22 @@ public static class EditorHtml
     },
     block: function (tag) {
       editor.focus();
-      // 引用 / 代码块再次点击时切回正文；标题等值保持原来的「点一次就应用」。
-      var target = tag;
-      if (tag === 'blockquote' || tag === 'pre') {
-        var current = currentBlockElement();
-        if (current && current.tagName.toLowerCase() === tag) target = 'p';
+      var selection = window.getSelection();
+      var range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+      var current = currentBlockElement();
+      // 代码块/引用再次点击时只把光标所在的「行」移出，前后行继续留在独立块里。
+      // formatBlock 会把整个块转成 p，且在某些 Chromium 版本产生嵌套块。
+      if ((tag === 'pre' || tag === 'blockquote') && current &&
+          current.tagName.toLowerCase() === tag && range) {
+        if (blockLineToParagraph(current, range)) {
+          selection.removeAllRanges();
+          selection.addRange(range);
+          changed();
+          reportState();
+          return;
+        }
       }
+      var target = tag;
       document.execCommand('formatBlock', false, target);
       // 对齐 Mac applyBlockStyle：切标题时清掉旧 inline 字号，让标题 CSS 字号生效；
       // 字号基准随块样式走，用户之后仍可手动用字号菜单改。
