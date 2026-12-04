@@ -12,6 +12,34 @@
 		<data>
 		tdUBQIew7TxKaBvrKKFl53TORWI=
 		</data>
+		<key>Resources/guide/images/editor.png</key>
+		<data>
+		964I+C3vtydkVkrTqBcNsjFlWP0=
+		</data>
+		<key>Resources/guide/images/home.png</key>
+		<data>
+		xuxCXepEuYqueaXnzBQgftJOZ64=
+		</data>
+		<key>Resources/guide/images/login.png</key>
+		<data>
+		GK8sSNMbVnRZzJLMrp+MbdF/P6g=
+		</data>
+		<key>Resources/guide/images/settings.png</key>
+		<data>
+		gOqA2gcXHWZqQOJ6lBVJ9fUQ3IA=
+		</data>
+		<key>Resources/guide/images/table.png</key>
+		<data>
+		gn2berVTCC6j1uiCROVsJmon0RA=
+		</data>
+		<key>Resources/guide/images/tasks.png</key>
+		<data>
+		VNsqDACFsaQb08y4hx9CkbZLMtY=
+		</data>
+		<key>Resources/guide/index.html</key>
+		<data>
+		56fqRja2Ci5ehG5rFgg/npYr/CM=
+		</data>
 	</dict>
 	<key>files2</key>
 	<dict>
@@ -27,6 +55,55 @@
 			<key>hash2</key>
 			<data>
 			3lDWst8b57IiU/J/dCwAMu/3Ry++Flr+D/g+lPiZHZM=
+			</data>
+		</dict>
+		<key>Resources/guide/images/editor.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			BySA7TPFDpuC+pOhGoqKOIt0TtllkeCUnQS1no2DmB8=
+			</data>
+		</dict>
+		<key>Resources/guide/images/home.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			qmcAZSdN6NIpUAlXMcKaFtAJieik7iMDcMIWDRhgfBc=
+			</data>
+		</dict>
+		<key>Resources/guide/images/login.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			fJg1ME24IhBQBGLlXvVt/04zPLOBVrPPoKIdJK4ZbI4=
+			</data>
+		</dict>
+		<key>Resources/guide/images/settings.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			R4KJMyLtFaCYvxGKfFFYULmnlxHXaZuxfiyCvD79QMU=
+			</data>
+		</dict>
+		<key>Resources/guide/images/table.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			Q7Mv9s70Yrp6KEz5IWkwBYZrMmKWmrCTUqOUbmskppA=
+			</data>
+		</dict>
+		<key>Resources/guide/images/tasks.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			C1UsWclAevDyLk4tNGBhnV9SIC0QcaC1JTjJ6gFikn4=
+			</data>
+		</dict>
+		<key>Resources/guide/index.html</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			NgF9DSD8S/y7+5bd8piHsefI2H9rJIoyJv+nMyBwOvQ=
 			</data>
 		</dict>
 	</dict>

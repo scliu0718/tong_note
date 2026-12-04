@@ -17,6 +17,8 @@ enum Theme {
     static let windowBg = Color(hex: 0xF5F5F7)
     static let sidebarBg = Color(hex: 0xECECEF)
     static let panelBg = Color(hex: 0xFFFFFF)
+    /// 快任务面板底色：浅灰，普通任务的白底圆角卡片浮在其上（与 Windows 端一致）
+    static let todoPanelBg = Color(hex: 0xF7F7F7)
     static let textPrimary = Color(hex: 0x1D1D1F)
     static let textSecondary = Color(hex: 0x48484A)
     static let textTertiary = Color(hex: 0x86868B)

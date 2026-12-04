@@ -13,6 +13,8 @@ struct TodoView: View {
     @State private var expandedID: UUID?
     /// 有备注时先查看；点「编辑」后才进入编辑。无备注时直接编辑。
     @State private var editingNotes = false
+    /// 备注编辑框内容实际高度，用于 160pt 最小 / 320pt 最大之间自适应
+    @State private var notesEditorHeight: CGFloat = 160
     /// 展开编辑期间冻结的列表顺序：避免一改截止时间就立刻跳到组内第一条
     @State private var frozenIDs: [UUID]?
     @State private var hoveredID: UUID?
@@ -57,10 +59,10 @@ struct TodoView: View {
                 }
                 .padding(.horizontal, 22).padding(.vertical, 20)
             }
-            .background(Theme.panelBg)
+            .background(Theme.todoPanelBg)
             quickAddBar
         }
-        .background(Theme.panelBg)
+        .background(Theme.todoPanelBg)
         // 单一 alert：图片插入失败 / 删除任务二次确认共用，避免串联 alert 时其中一个弹不出来
         .alert(dialogTitle,
                isPresented: Binding(get: { activeDialog != nil },
@@ -348,10 +350,16 @@ struct TodoView: View {
             // 左内边距 26 + checkbox 内圆圈偏移 2.5 ≈ 29，正好对齐分类标题「待完成」的「待」字
             .padding(.leading, 26).padding(.trailing, 8).padding(.vertical, 9)
             .background(rowBackground(todo))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(todo.isOverdue ? Theme.red : Color.clear, lineWidth: 0.5)
-            )
+            .overlay {
+                if todo.isOverdue {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Theme.red, lineWidth: 0.5)
+                } else if hoveredID == todo.id {
+                    // 与备注面板同一套绿框：圆角 10 / 1pt / accentTint2 0.65
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Theme.accentTint2.opacity(0.65), lineWidth: 1)
+                }
+            }
             .contentShape(Rectangle())
             .onHover { inside in
                 if inside { hoveredID = todo.id }
@@ -361,13 +369,10 @@ struct TodoView: View {
 
             if expandedID == todo.id {
                 detail(todo)
-                    .padding(.leading, 26).padding(.trailing, 8)
-                    .padding(.bottom, 10)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if !todo.isOverdue {
-                Rectangle().fill(Theme.lineSoft).frame(height: 1)
+                    // 左右边距一致：相对任务卡片两侧各内缩 8pt，避免左侧空出一大块灰底
+                    .padding(.horizontal, 8)
+                    // 与上方任务卡片之间留一条浅灰缝，备注面板自身样式不变
+                    .padding(.top, 6).padding(.bottom, 10)
             }
         }
     }
@@ -379,10 +384,14 @@ struct TodoView: View {
         }
     }
 
-    /// 任务行底色：逾期用淡红底（配合红框），悬停用淡绿，其余透明。
-    private func rowBackground(_ todo: Todo) -> Color {
-        if todo.isOverdue { return Color(hex: 0xFCEBEB) }
-        return hoveredID == todo.id ? Color(hex: 0xF7FAF8) : Color.clear
+    /// 任务行卡片底色：普通任务白底圆角卡片；逾期仍用淡红底（配合红框），悬停淡绿反馈。
+    private func rowBackground(_ todo: Todo) -> some View {
+        let color: Color = {
+            if todo.isOverdue { return Color(hex: 0xFCEBEB) }
+            if hoveredID == todo.id { return Color(hex: 0xF7FAF8) }
+            return .white
+        }()
+        return RoundedRectangle(cornerRadius: 10).fill(color)
     }
 
     private func toggleExpand(_ id: UUID) {
@@ -392,6 +401,7 @@ struct TodoView: View {
             } else {
                 expandedID = id
                 frozenIDs = currentOrder()
+                notesEditorHeight = 160  // 先落到最小高度，再由编辑器按内容上报校正
                 if let todo = store.todo(with: id) {
                     // 已完成 / 已终止是终态：展开后只能查看，不进编辑态
                     editingNotes = isReadOnly(todo) ? false : !hasNotes(todo)
@@ -496,7 +506,8 @@ struct TodoView: View {
                                onEditorError: { activeDialog = .imageFailure($0) },
                                readOnly: !writable,
                                textInset: CGSize(width: 10, height: writable ? 10 : 12),
-                               opaqueBackground: false)
+                               opaqueBackground: false,
+                               onContentHeightChange: { notesEditorHeight = $0 })
                     .id(todo.id)
                     .frame(height: notesPaneHeight(todo))
                     .background(
@@ -613,17 +624,11 @@ struct TodoView: View {
 
     private func calendarButton(_ todo: Todo) -> some View {
         Button(action: { showCalendar.toggle() }) {
-            HStack(spacing: 4) {
-                Image(systemName: "calendar").font(.system(size: 10, weight: .semibold))
-                Text("日历").font(.system(size: 10, weight: .semibold))
-            }
-            .foregroundColor(Theme.accent)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.white)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.accentTint2, lineWidth: 1))
-            )
+            Image(systemName: "calendar")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Theme.accent)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("在日历中选择日期")
@@ -702,9 +707,12 @@ struct TodoView: View {
         !notesPreview(todo.notes).isEmpty
     }
 
-    /// 查看态：纯文字用矮框，有图再加高；编辑态仍用紧凑输入框。
+    /// 查看态：纯文字用矮框，有图再加高；
+    /// 编辑态：按内容高度在 160pt（最大高度的一半）与 320pt（最大高度）之间自适应。
     private func notesPaneHeight(_ todo: Todo) -> CGFloat {
-        if editingNotes && !isReadOnly(todo) { return 120 }
+        if editingNotes && !isReadOnly(todo) {
+            return min(320, max(160, notesEditorHeight))
+        }
         if !NoteAttachmentIndex.relativePaths(in: todo.notes).isEmpty { return 320 }
         return 90
     }
@@ -782,7 +790,7 @@ struct TodoView: View {
             )
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(Theme.panelBg)
+        .background(Theme.todoPanelBg)
         .overlay(Rectangle().fill(Theme.lineSoft).frame(height: 1), alignment: .top)
     }
 

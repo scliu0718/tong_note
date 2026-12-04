@@ -25,6 +25,8 @@ public struct RichTextEditor: NSViewRepresentable {
     /// - 传入 nil：当前无选区（或只读/窗口失焦），上层应收起浮动格式窗口；
     /// - 传入 rect：选区首字所在的屏幕坐标矩形，供上层定位浮动格式窗口。
     public var onSelectionChange: ((NSRect?) -> Void)?
+    /// 内容所需高度回调（载入与输入时触发）。上层可用它在 min/max 之间做自适应高度。
+    public var onContentHeightChange: ((CGFloat) -> Void)?
 
     public init(noteID: UUID,
                 content: Binding<NoteContent>,
@@ -34,7 +36,8 @@ public struct RichTextEditor: NSViewRepresentable {
                 readOnly: Bool = false,
                 textInset: CGSize = CGSize(width: 24, height: 24),
                 opaqueBackground: Bool = true,
-                onSelectionChange: ((NSRect?) -> Void)? = nil) {
+                onSelectionChange: ((NSRect?) -> Void)? = nil,
+                onContentHeightChange: ((CGFloat) -> Void)? = nil) {
         self.noteID = noteID
         self._content = content
         self.controller = controller
@@ -44,6 +47,7 @@ public struct RichTextEditor: NSViewRepresentable {
         self.textInset = textInset
         self.opaqueBackground = opaqueBackground
         self.onSelectionChange = onSelectionChange
+        self.onContentHeightChange = onContentHeightChange
     }
 
     public func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -153,6 +157,12 @@ public struct RichTextEditor: NSViewRepresentable {
             (tv as? RichTextNSTextView)?.pinClipToOrigin()
             context.coordinator.needsScrollYZero = false
         }
+
+        // 载入/复用时光标与宽度已定，排版结果稳定，此时上报一次内容高度供外层自适应。
+        // 延迟到布局之后，避免读到切换瞬间的旧宽度。
+        DispatchQueue.main.async {
+            context.coordinator.reportContentHeight(from: tv)
+        }
     }
 
     /// 任务备注查看态用浅灰底，编辑态和笔记正文用白底。
@@ -175,6 +185,8 @@ public struct RichTextEditor: NSViewRepresentable {
         private var representedNoteID: UUID
         /// 最近一次载入或写回正文的原始字符串，用于判断外部是否真的变了
         private(set) var loadedBody: String = ""
+        /// 最近一次上报的内容高度，去重避免 SwiftUI 状态更新 → updateNSView → 再上报的循环
+        private var lastReportedHeight: CGFloat = 0
         /// 选区变化防抖：拖动选择过程中不要反复弹出浮窗
         private var selectionWork: DispatchWorkItem?
 
@@ -199,6 +211,7 @@ public struct RichTextEditor: NSViewRepresentable {
                 selectionWork?.cancel()
                 parent.onSelectionChange?(nil)
                 loadedBody = parent.content.body
+                lastReportedHeight = 0
                 needsScrollYZero = true
             } else if readOnlyChanged {
                 // 进入 / 退出回收站时立刻收起或恢复浮窗
@@ -290,6 +303,21 @@ public struct RichTextEditor: NSViewRepresentable {
         public func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
             persist(from: tv)
+            reportContentHeight(from: tv)
+        }
+
+        /// 把内容实际所需高度（排版 usedRect + 上下 textInset）回传给上层，
+        /// 让外层 SwiftUI frame 能在 min/max 之间自适应。去重后再回调，避免布局循环。
+        func reportContentHeight(from tv: NSTextView) {
+            guard parent.onContentHeightChange != nil,
+                  let container = tv.textContainer,
+                  let layout = tv.layoutManager else { return }
+            layout.ensureLayout(for: container)
+            let used = layout.usedRect(for: container).height
+            let height = ceil(used + tv.textContainerInset.height * 2)
+            guard abs(height - lastReportedHeight) >= 1 else { return }
+            lastReportedHeight = height
+            parent.onContentHeightChange?(height)
         }
 
         /// 列表段落里的键盘命令：
