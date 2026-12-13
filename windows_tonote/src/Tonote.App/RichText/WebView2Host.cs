@@ -25,7 +25,6 @@ public sealed class WebView2Host : NativeControlHost
     private bool _ready;
     private bool _initializing;
     private bool _recovering;
-    private bool _recoveryStopped;
     // 每次重建 WebView2 控制器都换一代；旧控制器迟到的崩溃事件必须忽略，
     // 否则会连续触发多次重建，形成每 2 秒一次的崩溃恢复死循环。
     private int _generation;
@@ -44,14 +43,6 @@ public sealed class WebView2Host : NativeControlHost
     public bool IsReady => _ready;
 
     public CoreWebView2? WebView => _webView;
-
-    /// <summary>运行时反复崩溃时由编辑器调用：彻底停止自动重建，避免白屏死循环。</summary>
-    public void StopRecovery()
-    {
-        DiagnosticLog.Trace("editor", $"Host.StopRecovery gen={_generation} recovering={_recovering} ready={_ready}");
-        _recoveryStopped = true;
-        _rebuildTimer?.Stop();
-    }
 
     public event Action<string>? WebMessageReceived;
 
@@ -110,17 +101,23 @@ public sealed class WebView2Host : NativeControlHost
 
     private async Task InitializeAsync()
     {
-        DiagnosticLog.Trace("editor", $"Host.Init.enter stopped={_recoveryStopped} init={_initializing} hwnd={_hwnd} gen={_generation}");
-        if (_recoveryStopped || _initializing || _hwnd == IntPtr.Zero) return;
+        DiagnosticLog.Trace("editor", $"Host.Init.enter init={_initializing} hwnd={_hwnd} gen={_generation}");
+        if (_initializing || _hwnd == IntPtr.Zero) return;
         _initializing = true;
         try
         {
             Directory.CreateDirectory(_userDataFolder);
+            // 诊断：本机 WebView2 子进程启动即 Crashed(exit=5)/Browser Unexpected(0x80000003)，
+            // 同版本 Runtime 在其他应用正常。尝试关闭沙箱排除沙箱初始化失败。
+            var options = new CoreWebView2EnvironmentOptions
+            {
+                AdditionalBrowserArguments = "--no-sandbox"
+            };
             var environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
                 userDataFolder: _userDataFolder,
-                options: new CoreWebView2EnvironmentOptions());
-            DiagnosticLog.Trace("editor", "Host.Init.environment ok");
+                options: options);
+            DiagnosticLog.Trace("editor", "Host.Init.environment ok args=" + options.AdditionalBrowserArguments);
             _controller = await environment.CreateCoreWebView2ControllerAsync(_hwnd);
             _webView = _controller.CoreWebView2;
             var generation = ++_generation;
@@ -153,7 +150,11 @@ public sealed class WebView2Host : NativeControlHost
             _webView.ProcessFailed += (_, args) =>
             {
                 var kind = args.ProcessFailedKind;
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => OnProcessFailed(kind, generation));
+                int exitCode = -1;
+                string reason = "?";
+                try { exitCode = args.ExitCode; } catch { }
+                try { reason = args.Reason.ToString(); } catch { }
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => OnProcessFailed(kind, generation, exitCode, reason));
             };
             Resize();
             _controller.IsVisible = true;
@@ -177,10 +178,9 @@ public sealed class WebView2Host : NativeControlHost
         }
     }
 
-    private void OnProcessFailed(CoreWebView2ProcessFailedKind kind, int generation)
+    private void OnProcessFailed(CoreWebView2ProcessFailedKind kind, int generation, int exitCode = -1, string reason = "?")
     {
-        DiagnosticLog.Trace("editor", $"Host.ProcessFailed kind={kind} evtGen={generation} curGen={_generation} stopped={_recoveryStopped} recovering={_recovering} ready={_ready}");
-        if (_recoveryStopped) return;
+        DiagnosticLog.Trace("editor", $"Host.ProcessFailed kind={kind} exit={exitCode} reason={reason} evtGen={generation} curGen={_generation} recovering={_recovering} ready={_ready}");
         // 旧控制器在销毁过程中还会发一串 Gpu/Utility/RenderProcessExited；全部忽略。
         if (generation != _generation) return;
         if (_recovering)
@@ -211,7 +211,7 @@ public sealed class WebView2Host : NativeControlHost
                     _rebuildTimer.Tick += (_, _) =>
                     {
                         _rebuildTimer.Stop();
-                        DiagnosticLog.Trace("editor", $"Host.RebuildTick hwnd={_hwnd} gen={_generation} stopped={_recoveryStopped}");
+                        DiagnosticLog.Trace("editor", $"Host.RebuildTick hwnd={_hwnd} gen={_generation}");
                         if (_hwnd != IntPtr.Zero) _ = InitializeAsync();
                     };
                     _rebuildTimer.Start();
