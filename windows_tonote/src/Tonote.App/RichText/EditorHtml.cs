@@ -1282,6 +1282,15 @@ public static class EditorHtml
       var FIRST = 30, BATCH = 60;
       var tpl = document.createElement('template');
       tpl.innerHTML = html || '<p><br></p>';
+      // 历史数据可能残留空引用块（只有换行、没有内容），它们会画出很矮的绿竖线。
+      Array.prototype.forEach.call(tpl.content.querySelectorAll('blockquote'), function (quote) {
+        if (!quote.textContent.replace(/\s/g, '') && !quote.querySelector('img')) quote.remove();
+      });
+      // 删掉空引用后留下的块间换行也一并去掉（clean() 保存时本来就会跳过它们）。
+      Array.prototype.forEach.call(Array.prototype.slice.call(tpl.content.childNodes), function (node) {
+        if (node.nodeType === 3 && !/[^\r\n]/.test(node.nodeValue)) node.parentNode.removeChild(node);
+      });
+      html = tpl.innerHTML;
       var nodes = Array.prototype.slice.call(tpl.content.childNodes);
       function show() {
         if (token === loadToken) editor.style.visibility = 'visible';

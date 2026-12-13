@@ -240,8 +240,23 @@ public static class RichTextHtmlCodec
                         return [new RichTextBlock(RichTextBlockStyleText.FromTag(element.Tag),
                             InlineRuns(element.Children, new InlineContext()))];
                     case "blockquote":
-                        return [new RichTextBlock(RichTextBlockStyle.quote,
-                            InlineRuns(element.Children, new InlineContext()))];
+                    {
+                        var runs = InlineRuns(element.Children, new InlineContext());
+                        // 空引用块（历史数据里 clicking 引用后残留）没有内容却会画出绿竖线，
+                        // 解码时直接丢掉，避免下次保存又把它写回云端。
+                        var hasContent = false;
+                        foreach (var run in runs)
+                        {
+                            if (run.Image is not null || !string.IsNullOrWhiteSpace(run.Text))
+                            {
+                                hasContent = true;
+                                break;
+                            }
+                        }
+                        return hasContent
+                            ? [new RichTextBlock(RichTextBlockStyle.quote, runs)]
+                            : [];
+                    }
                     case "pre":
                         return [new RichTextBlock(RichTextBlockStyle.code,
                             [new RichTextRun { Text = HtmlTreeBuilder.RawText(element.Children) }])];

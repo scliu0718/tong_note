@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using Tonote.Core;
@@ -41,6 +42,15 @@ public static class DiagnosticLog
             // 诊断失败绝不影响主流程
         }
     }
+
+    /// <summary>
+    /// 测试包专属的详细状态日志（白屏 / 崩溃恢复排查用），写入单独的 *-trace-debug.log。
+    /// [Conditional("DEBUG")]：Release 编译时所有调用点被编译器直接移除，正式包既不写文件也不求值参数。
+    /// 只记录状态与计数，绝不记录笔记正文。
+    /// </summary>
+    [Conditional("DEBUG")]
+    public static void Trace(string category, string message)
+        => Write(category + "-trace", message);
 
     private static void Rotate(string file)
     {

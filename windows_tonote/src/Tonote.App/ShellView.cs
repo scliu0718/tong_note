@@ -275,9 +275,9 @@ public sealed class ShellView : UserControl
 
 
         _loading = false;
-        var first = _session.Notes.ActiveNotes.FirstOrDefault(note => !note.IsQuickSync);
-        if (first != null) Select(first.Id);
-        else Refresh();
+        // 启动后默认打开「快同步」笔记（多设备共享入口）；其余笔记仍可从列表或侧栏选择。
+        // NoteStore 构造时已通过 EnsureQuickSync() 保证这篇笔记一定存在。
+        Select(Note.QuickSyncNoteId);
     }
 
     /// <summary>把后台线程的事件投递到 UI 线程；用 Post 而非 InvokeAsync，避免后台等 UI 死锁。</summary>
@@ -1030,7 +1030,13 @@ public sealed class ShellView : UserControl
         var preview = plainNotes.Length > 42 ? plainNotes[..42] + "…" : plainNotes;
         if (imageCount > 0) preview += (preview.Length > 0 ? " " : "") + "[图片]";
         if (preview.Length > 0)
-            titleStack.Children.Add(Ui.Text(preview, 10.5, null, Palette.TextQuaternary));
+        {
+            // 备注摘要最多两行，超出用省略号（原文含换行时 TextBlock 会逐行铺开，必须限制）
+            var summary = Ui.Text(preview, 10.5, null, Palette.TextQuaternary);
+            summary.MaxLines = 2;
+            summary.TextTrimming = TextTrimming.CharacterEllipsis;
+            titleStack.Children.Add(summary);
+        }
         // 完成日期胶囊放到「最近修改」前面，水平间距 6px
         var metaLine = new StackPanel
         {
@@ -1221,7 +1227,16 @@ public sealed class ShellView : UserControl
             var plain = NotesPlain(todo.Notes);
             var viewBox = new StackPanel { MinHeight = 60, Spacing = 2 };
             if (!string.IsNullOrWhiteSpace(plain))
-                viewBox.Children.Add(new TextBlock { Text = plain, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = Palette.TextSecondary });
+                viewBox.Children.Add(new TextBlock
+                {
+                    Text = plain,
+                    FontSize = 12.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = Palette.TextSecondary,
+                    // 备注最多显示两行，超出用省略号（编辑时仍可看全文）
+                    MaxLines = 2,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
             else
                 viewBox.Children.Add(Ui.Text(readOnly ? "（无备注）" : "还没有备注", 12, null, Palette.TextQuaternary));
             body.Children.Add(viewBox);

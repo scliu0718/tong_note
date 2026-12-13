@@ -47,6 +47,21 @@ public class HtmlCodecTests
     }
 
     [Fact]
+    public void EmptyQuoteBlocksAreDroppedOnDecode()
+    {
+        const string html = "<blockquote>登录链路改为网盘</blockquote>\n" +
+                            "<blockquote>\n</blockquote>\n" +
+                            "<blockquote>\n</blockquote>\n" +
+                            "<blockquote>123</blockquote>";
+        var doc = RichTextHtmlCodec.Decode(html);
+
+        Assert.Equal(2, doc.Blocks.Count);
+        Assert.All(doc.Blocks, block => Assert.Equal(RichTextBlockStyle.quote, block.Style));
+        Assert.DoesNotContain("<blockquote>\n</blockquote>", RichTextHtmlCodec.Encode(doc),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void EncodeDecodeEncodeIsStableWithBareImage()
     {
         const string html = "<p>文字</p><img src=\"attachments/CCCC/3333.jpg\">";

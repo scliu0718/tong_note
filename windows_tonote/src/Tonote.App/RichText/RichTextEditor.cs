@@ -95,10 +95,12 @@ public sealed class RichTextEditor : UserControl
     private int _loadSeq;
     private bool _loadingContent;
     private DispatcherTimer? _loadGuardTimer;
+    private DispatcherTimer? _visibilityWatchdog;
 
     private void BeginLoading()
     {
         _loadingContent = true;
+        DiagnosticLog.Trace("editor", $"BeginLoading id={_currentId} seq={_loadSeq} hiddenSent={!_webFailed && _host.IsReady}");
         // 在网页内立刻隐藏编辑区（保留底色），旧内容不会闪出；新内容由网页在写入后自行显示。
         if (!_webFailed && _host.IsReady)
             _ = _host.ExecuteScriptAsync("document.getElementById('editor').style.visibility='hidden';");
@@ -107,8 +109,13 @@ public sealed class RichTextEditor : UserControl
         _loadGuardTimer.Tick += (_, _) =>
         {
             // 兜底：5 秒还没收到 'loaded'。只有内容已经转换好才处理；超长笔记还在转换就下个 5 秒再查。
-            if (_webFailed) { EndLoading(); return; }
-            if (_pendingHtml == null || !_host.IsReady) return;
+            if (_webFailed) { DiagnosticLog.Trace("editor", "LoadGuard webFailed -> EndLoading"); EndLoading(); return; }
+            if (_pendingHtml == null || !_host.IsReady)
+            {
+                DiagnosticLog.Trace("editor", $"LoadGuard skip pending={_pendingHtml != null} ready={_host.IsReady}");
+                return;
+            }
+            DiagnosticLog.Trace("editor", "LoadGuard timeout -> PushContent+ForceShow");
             PushContent();
             // 关键：PushContent 里的 setContent → show() 带 token === loadToken 判断，
             // 多次 PushContent / 崩溃恢复后 token 错乱时 show 不生效，编辑区会永久停在
@@ -133,6 +140,7 @@ public sealed class RichTextEditor : UserControl
 
     private void EndLoading()
     {
+        DiagnosticLog.Trace("editor", $"EndLoading id={_currentId} wasLoading={_loadingContent}");
         _loadingContent = false;
         _loadGuardTimer?.Stop();
     }
@@ -161,7 +169,9 @@ public sealed class RichTextEditor : UserControl
         var htmlPath = Path.Combine(session.Root, "editor.html");
         File.WriteAllText(htmlPath, EditorHtml.Content);
 
-        _host = new WebView2Host(Path.Combine(session.Root, "webview2"))
+        // 旧 webview2 配置目录里的 GPU/进程状态曾导致启动即崩溃循环；换一个干净目录，
+        // 并禁用 WebView2 硬件加速（这台机器上 GPU 进程反复退出）。
+        _host = new WebView2Host(Path.Combine(session.Root, "webview2-v3"))
         {
             MinHeight = 300,
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -197,6 +207,24 @@ public sealed class RichTextEditor : UserControl
         Content = page;
 
         _host.Navigate(new Uri(htmlPath).AbsoluteUri);
+
+        // 持续看门狗：WebView2 崩溃恢复/快速切换笔记时，内容进了 DOM 但 visibility
+        // 可能卡在 hidden（字数还在变、正文一片空白）。发现后立刻强制亮回来。
+        _visibilityWatchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _visibilityWatchdog.Tick += (_, _) =>
+        {
+            // 只在异常态记日志（正常检测轮次不记，避免每 2 秒刷屏）
+            if (_webFailed || !_host.IsReady || _loadingContent)
+            {
+                DiagnosticLog.Trace("editor", $"Watchdog skip failed={_webFailed} ready={_host.IsReady} loading={_loadingContent} id={_currentId}");
+                return;
+            }
+            _ = _host.ExecuteScriptAsync(
+                "var e=document.getElementById('editor');"
+                + "if(e&&getComputedStyle(e).visibility==='hidden'&&(e.innerText||'').trim().length>0)"
+                + "{window.chrome.webview.postMessage({type:'editorHidden'});}");
+        };
+        _visibilityWatchdog.Start();
     }
 
     public bool IsWebViewReady => _host.IsReady;
@@ -776,8 +804,13 @@ public sealed class RichTextEditor : UserControl
     // ── 内容载入 / 保存 ───────────────────────────────────────────────
     public void LoadNote(Note note)
     {
+        // 「快同步」是特殊的共享笔记，不显示工具条上的纯文本模式/WebView2 状态提示
+        // （普通笔记保留，那里提示用于说明富文本 HTML 未被破坏）。
+        _status.IsVisible = !note.IsQuickSync;
+        DiagnosticLog.Trace("editor", $"LoadNote id={note.Id} quick={note.IsQuickSync} fmt={note.ContentFormat} webFailed={_webFailed} ready={_host.IsReady} loading={_loadingContent}");
         if (note.Id == _currentId && note.Body == _currentBody && note.ContentFormat == _currentFormat)
         {
+            DiagnosticLog.Trace("editor", "LoadNote.same -> early return");
             SetReadOnly(note.IsTrashed);
             return;
         }
@@ -811,7 +844,11 @@ public sealed class RichTextEditor : UserControl
             return (html, baseline);
         }).ContinueWith(task => Dispatcher.UIThread.Post(() =>
         {
-            if (seq != _loadSeq) return;
+            if (seq != _loadSeq)
+            {
+                DiagnosticLog.Trace("editor", $"LoadDone stale seq={seq} cur={_loadSeq} -> drop");
+                return;
+            }
             if (task.IsFaulted)
             {
                 // 转换失败：把原文当纯文本段落显示，保证编辑区不空白
@@ -822,8 +859,15 @@ public sealed class RichTextEditor : UserControl
             }
             _pendingHtml = task.Result.html;
             _markdownBaseline = task.Result.baseline;
+            DiagnosticLog.Trace("editor", $"LoadDone id={_currentId} len={_pendingHtml.Length} webFailed={_webFailed} ready={_host.IsReady}");
             if (_webFailed) EndLoading();
-            else if (_host.IsReady) PushContent();
+            else if (_host.IsReady)
+            {
+                PushContent();
+                // 脚本按顺序执行：setContent 写入后再兜底亮出，避免 loading hidden 残留。
+                ForceShowEditor();
+            }
+            else DiagnosticLog.Trace("editor", $"LoadDone HOLD pending (not failed, not ready) id={_currentId}");
         }));
     }
 
@@ -842,12 +886,35 @@ public sealed class RichTextEditor : UserControl
 
     private bool _recovering;
     private DispatcherTimer? _recoverTimer;
+    // 连续崩溃达到阈值就降级到纯文本，避免 WebView2 反复重建形成白屏死循环。
+    private int _crashStreak;
+    private DateTime _lastCrashAt;
+    private const int MaxCrashStreak = 3;
 
     /// <summary>WebView2 崩溃并已自动恢复、页面重新就绪后触发；宿主应重新载入当前笔记。</summary>
     public event Action? WebRecovered;
 
     private void OnCrashed(string kind)
     {
+        // 短时间内连续崩溃说明 WebView2 运行时在当前机器上不可用，继续重建只会白屏死循环。
+        // 达到阈值后一次性降级为纯文本：正文仍可见、可编辑，且不改动已有 HTML。
+        var now = DateTime.UtcNow;
+        var first = _lastCrashAt == default;
+        var gap = first ? -1 : (now - _lastCrashAt).TotalSeconds;
+        _crashStreak = !first && gap < 15 ? _crashStreak + 1 : 1;
+        _lastCrashAt = now;
+        DiagnosticLog.Trace("editor", $"OnCrashed kind={kind} gap={(first ? "first" : gap.ToString("F1") + "s")} streak={_crashStreak}/{MaxCrashStreak} id={_currentId} webFailed={_webFailed} ready={_host.IsReady}");
+        if (_crashStreak >= MaxCrashStreak)
+        {
+            DiagnosticLog.Write("editor", "WebView2 连续崩溃 " + _crashStreak + " 次，降级为纯文本模式");
+            _recoverTimer?.Stop();
+            _visibilityWatchdog?.Stop();
+            _host.StopRecovery();
+            OnFailed("运行时反复崩溃，已自动切换为纯文本编辑");
+            // 让宿主重新载入当前笔记：LoadNote 会把正文灌进 fallback 文本框。
+            WebRecovered?.Invoke();
+            return;
+        }
         // 页面里的内容已经丢了：作废在途载入与缓存的内容，让下一次 LoadNote 一定重新写入
         _recovering = true;
         _loadSeq++;
@@ -869,7 +936,8 @@ public sealed class RichTextEditor : UserControl
         _recoverTimer.Tick += (_, _) =>
         {
             _recoverTimer.Stop();
-            if (!_recovering) return;
+            if (!_recovering) { DiagnosticLog.Trace("editor", "RecoverTimer tick but !_recovering -> skip"); return; }
+            DiagnosticLog.Trace("editor", $"RecoverTimer timeout streak={_crashStreak} id={_currentId} ready={_host.IsReady}");
             DiagnosticLog.Write("editor", "WebView2 恢复等待 ready 超时，主动重载当前笔记");
             _recovering = false;
             ForceShowEditor();
@@ -882,7 +950,12 @@ public sealed class RichTextEditor : UserControl
     /// <param name="requireReady">true=仅页面就绪时执行（避免往已销毁的 WebView 发脚本）；崩溃瞬间传 false。</param>
     private void ForceShowEditor(bool requireReady = true)
     {
-        if (_webFailed || (requireReady && !_host.IsReady)) return;
+        if (_webFailed || (requireReady && !_host.IsReady))
+        {
+            DiagnosticLog.Trace("editor", $"ForceShow SKIP webFailed={_webFailed} ready={_host.IsReady} requireReady={requireReady}");
+            return;
+        }
+        DiagnosticLog.Trace("editor", $"ForceShow SEND requireReady={requireReady} id={_currentId}");
         _ = _host.ExecuteScriptAsync(
             "var e=document.getElementById('editor'); if(e){e.style.visibility='visible';e.contentEditable='true';}"
             + "var l=document.getElementById('tnLoading'); if(l) l.classList.remove('on');");
@@ -890,15 +963,17 @@ public sealed class RichTextEditor : UserControl
 
     private void OnReady()
     {
+        DiagnosticLog.Trace("editor", $"OnReady recovering={_recovering} id={_currentId} pending={_pendingHtml != null}");
         _status.Text = "";
         // 页面刚重建/就绪：先无条件亮出编辑区（此时是空白新页，没有旧内容误写风险），
         // 再由 PushContent 写入当前笔记。避免 BeginLoading 的 hidden 在崩溃重建后残留。
-        ForceShowEditor();
         PushContent();
+        ForceShowEditor();
     }
 
     private void OnFailed(string message)
     {
+        DiagnosticLog.Trace("editor", $"OnFailed id={_currentId} msg={message}");
         _webFailed = true;
         EndLoading();
         _host.IsVisible = false;
@@ -909,7 +984,12 @@ public sealed class RichTextEditor : UserControl
 
     private void PushContent()
     {
-        if (_pendingHtml == null || !_host.IsReady || _webFailed) return;
+        if (_pendingHtml == null || !_host.IsReady || _webFailed)
+        {
+            DiagnosticLog.Trace("editor", $"PushContent SKIP pending={_pendingHtml != null} ready={_host.IsReady} webFailed={_webFailed} id={_currentId}");
+            return;
+        }
+        DiagnosticLog.Trace("editor", $"PushContent SEND id={_currentId} len={_pendingHtml.Length}");
         // 可编辑状态由网页在内容完全载入后按 readOnly 设置（长笔记分批载入期间保持只读）。
         var script = "window.tn && window.tn.setContent(" + JsonSerializer.Serialize(_pendingHtml) + ","
                      + (_readOnly ? "true" : "false") + ");";
@@ -923,12 +1003,15 @@ public sealed class RichTextEditor : UserControl
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var type = root.GetProperty("type").GetString();
+            if (type is "ready" or "loaded" or "editorHidden" or "wordCount")
+                DiagnosticLog.Trace("editor", $"Msg.{type} recovering={_recovering} loading={_loadingContent} id={_currentId} ready={_host.IsReady}");
             if (type == "ready")
             {
                 if (_recovering)
                 {
                     _recovering = false;
                     _recoverTimer?.Stop();
+                    DiagnosticLog.Trace("editor", "Msg.ready -> WebRecovered (was recovering)");
                     WebRecovered?.Invoke();
                     return;
                 }
@@ -936,6 +1019,13 @@ public sealed class RichTextEditor : UserControl
                 return;
             }
             if (type == "loaded") { EndLoading(); return; }
+            if (type == "editorHidden")
+            {
+                DiagnosticLog.Write("editor", "检测到编辑器隐藏但已有内容，自动恢复显示");
+                ForceShowEditor();
+                EndLoading();
+                return;
+            }
             if (type == "editorFocus") { if (_popover != null) ClosePopover(restoreFocus: false); return; }
             if (type == "openExternal")
             {
