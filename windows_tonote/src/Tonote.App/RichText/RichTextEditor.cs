@@ -85,6 +85,9 @@ public sealed class RichTextEditor : UserControl
     private bool _loadingContent;
     private DispatcherTimer? _loadGuardTimer;
     private DispatcherTimer? _visibilityWatchdog;
+    // 页面（editor.html 的 JS）是否已经发过 ready 消息。只有 ready 之后 window.tn 才存在，
+    // 才允许下发 setContent；否则 setContent 会空转：既不回 loaded、也不亮 visibility → 白屏。
+    private bool _pageReady;
 
     private void BeginLoading()
     {
@@ -864,6 +867,7 @@ public sealed class RichTextEditor : UserControl
         _currentId = Guid.Empty;
         _currentBody = "";
         _loadingContent = false;
+        _pageReady = false;
         _loadGuardTimer?.Stop();
         // 崩溃前如果正卡在 BeginLoading 的隐藏态，页面重建后没人再把 visibility 亮回来：
         // 这里不依赖 _pendingHtml（崩溃时它是 null），直接强制显示当前 DOM + 关掉载入遮罩，
@@ -905,11 +909,13 @@ public sealed class RichTextEditor : UserControl
 
     private void OnReady()
     {
+        // Host.Ready 只代表 WebView2 控制器创建完成，此时 editor.html 的 JS（window.tn）还没加载完。
+        // 如果这里立刻 PushContent，setContent 会推到尚未初始化的页面 → window.tn 是 undefined，
+        // setContent 空转：既不回 loaded、也不亮 visibility，编辑区白屏卡死（重建场景必现）。
+        // 正确的内容下发由页面自己的 ready 消息（OnWebMessage type=="ready"）驱动。
+        // 重建后新页面尚未就绪，清掉 pageReady，等新页面的 ready 消息再置位。
+        _pageReady = false;
         DiagnosticLog.Trace("editor", $"OnReady recovering={_recovering} id={_currentId} pending={_pendingHtml != null}");
-        // 页面刚重建/就绪：先无条件亮出编辑区（此时是空白新页，没有旧内容误写风险），
-        // 再由 PushContent 写入当前笔记。避免 BeginLoading 的 hidden 在崩溃重建后残留。
-        PushContent();
-        ForceShowEditor();
     }
 
     private void OnFailed(string message)
@@ -921,9 +927,9 @@ public sealed class RichTextEditor : UserControl
 
     private void PushContent()
     {
-        if (_pendingHtml == null || !_host.IsReady)
+        if (_pendingHtml == null || !_host.IsReady || !_pageReady)
         {
-            DiagnosticLog.Trace("editor", $"PushContent SKIP pending={_pendingHtml != null} ready={_host.IsReady} id={_currentId}");
+            DiagnosticLog.Trace("editor", $"PushContent SKIP pending={_pendingHtml != null} ready={_host.IsReady} pageReady={_pageReady} id={_currentId}");
             return;
         }
         DiagnosticLog.Trace("editor", $"PushContent SEND id={_currentId} len={_pendingHtml.Length}");
@@ -944,6 +950,7 @@ public sealed class RichTextEditor : UserControl
                 DiagnosticLog.Trace("editor", $"Msg.{type} recovering={_recovering} loading={_loadingContent} id={_currentId} ready={_host.IsReady}");
             if (type == "ready")
             {
+                _pageReady = true;
                 if (_recovering)
                 {
                     _recovering = false;

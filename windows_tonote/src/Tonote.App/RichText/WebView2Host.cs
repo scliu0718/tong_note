@@ -161,9 +161,13 @@ public sealed class WebView2Host : NativeControlHost
             _ready = true;
             DiagnosticLog.Trace("editor", $"Host.Init.ready gen={generation} pendingUrl={_pendingUrl != null}");
             Ready?.Invoke();
-            if (_pendingUrl != null)
+            // 重建场景：controller 是新的空白页，editor.html 不会自动加载。
+            // 用 _pendingUrl（显式 Navigate 请求）优先，否则回退到 _lastUrl（上次加载的编辑器页），
+            // 否则页面 JS（window.tn）永远不存在 → 页面不回 ready → 编辑区白屏。
+            var targetUrl = _pendingUrl ?? _lastUrl;
+            if (targetUrl != null)
             {
-                _webView.Navigate(_pendingUrl);
+                _webView.Navigate(targetUrl);
                 _pendingUrl = null;
             }
         }
