@@ -28,7 +28,7 @@ public static class EditorHtml
   }
   #editor {
     outline: none; min-height: 100%;
-    padding: 28px 28px 96px;
+    padding: 8px 24px 96px;
     font-size: 14px; line-height: 1.35;
     letter-spacing: .005em;
     max-width: 680px;
