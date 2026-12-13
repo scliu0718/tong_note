@@ -1,6 +1,7 @@
 ﻿using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -1498,17 +1499,134 @@ public sealed class ShellView : UserControl
     {
         Bitmap bmp;
         try { bmp = new Bitmap(path); } catch { return; }
+
+        // 用 Canvas 承载图片并显式给出「适配视口的基础尺寸」，避免 Stretch.Uniform 的 letterbox
+        // 让「图片内容尺寸」与「控件尺寸」脱节，从而无法精确约束平移边界。
+        var canvas = new Canvas { ClipToBounds = true, Background = Palette.LineSoft };
+        var image = new Image { Source = bmp, Stretch = Stretch.Fill };
+
+        var card = new Border
+        {
+            Background = Palette.Panel,
+            BorderBrush = Palette.Line,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            BoxShadow = Palette.ShadowMd,
+            Padding = new Thickness(16),
+            ClipToBounds = true,
+            Child = canvas,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
         var window = new Window
         {
             Title = Path.GetFileName(path),
-            Width = Math.Clamp(bmp.Size.Width + 40, 320, 1100),
-            Height = Math.Clamp(bmp.Size.Height + 60, 240, 800),
+            Width = Math.Clamp(bmp.Size.Width + 64, 640, 1100),
+            Height = Math.Clamp(bmp.Size.Height + 96, 480, 800),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = Brushes.Black,
-            Content = new Image { Source = bmp, Stretch = Stretch.Uniform, Margin = new Thickness(10) },
+            Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x1F, 0x1F, 0x21)),
+            Content = new Border { Margin = new Thickness(24), Child = card },
         };
+
+        // 缩放/平移状态：图片「基础显示尺寸」= 原图按视口等比缩小后的 fit 尺寸；
+        // 实际渲染 = baseW*scale × baseH*scale。tx/ty 直接表示图片左上角相对视口左上角的偏移，
+        // 居中只是 clamp 的自然结果，避免「居中偏移」与「平移量」两套语义叠加导致边界错位。
+        var scale = 1.0;
+        var tx = 0.0;
+        var ty = 0.0;
+        var baseW = 1.0;
+        var baseH = 1.0;
+        bool fitted = false;
+
+        void Fit()
+        {
+            var vw = canvas.Bounds.Width;
+            var vh = canvas.Bounds.Height;
+            if (vw <= 0 || vh <= 0) return;
+            var fit = Math.Min(vw / bmp.Size.Width, vh / bmp.Size.Height);
+            baseW = bmp.Size.Width * fit;
+            baseH = bmp.Size.Height * fit;
+            fitted = true;
+        }
+
+        canvas.Children.Add(image);
+
+        // 布局：按当前 scale 计算图片尺寸，并把 tx/ty 约束到「图片始终覆盖视口、不露画板」的范围。
+        // 图片比视口大 → 允许拖动（边缘对齐到边缘）；图片比视口小 → 居中。
+        void ClampAndLayout()
+        {
+            var vw = canvas.Bounds.Width;
+            var vh = canvas.Bounds.Height;
+            var w = baseW * scale;
+            var h = baseH * scale;
+            if (w >= vw) tx = Math.Clamp(tx, vw - w, 0.0);
+            else tx = (vw - w) / 2.0;
+            if (h >= vh) ty = Math.Clamp(ty, vh - h, 0.0);
+            else ty = (vh - h) / 2.0;
+            Canvas.SetLeft(image, tx);
+            Canvas.SetTop(image, ty);
+            image.Width = w;
+            image.Height = h;
+        }
+
+        // 首次布局/尺寸变化时重新 fit。
+        canvas.LayoutUpdated += (_, _) =>
+        {
+            if (!fitted) { Fit(); } // 首次拿到真实尺寸
+            ClampAndLayout();
+        };
+
+        // 以鼠标位置为缩放中心。
+        canvas.PointerWheelChanged += (_, e) =>
+        {
+            var pos = e.GetPosition(canvas);
+            var factor = e.Delta.Y > 0 ? 1.1 : (e.Delta.Y < 0 ? 1 / 1.1 : 1.0);
+            var newScale = Math.Clamp(scale * factor, 0.2, 8.0);
+            if (Math.Abs(newScale - scale) < 1e-9) { e.Handled = true; return; }
+            // 保持鼠标指向的图片内容点不动：内容点相对图片左上角 = (pos - tx)/scale。
+            var localX = (pos.X - tx) / scale;
+            var localY = (pos.Y - ty) / scale;
+            scale = newScale;
+            tx = pos.X - localX * scale;
+            ty = pos.Y - localY * scale;
+            ClampAndLayout();
+            e.Handled = true;
+        };
+
+        // 拖动平移（只有放大到比视口大才需要，放大不足时 Clamp 会自动居中回正）。
+        var dragging = false;
+        var lastPoint = default(Point);
+        canvas.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(canvas).Properties.IsLeftButtonPressed)
+            {
+                dragging = true;
+                lastPoint = e.GetPosition(canvas);
+                e.Pointer.Capture(canvas);
+                e.Handled = true;
+            }
+        };
+        canvas.PointerMoved += (_, e) =>
+        {
+            if (!dragging) return;
+            var p = e.GetPosition(canvas);
+            tx += p.X - lastPoint.X;
+            ty += p.Y - lastPoint.Y;
+            lastPoint = p;
+            ClampAndLayout();
+            e.Handled = true;
+        };
+        canvas.PointerReleased += (_, e) =>
+        {
+            if (dragging)
+            {
+                dragging = false;
+                e.Pointer.Capture(null);
+                e.Handled = true;
+            }
+        };
+
         window.KeyDown += (_, e) => { if (e.Key == Key.Escape) window.Close(); };
-        window.PointerPressed += (_, _) => window.Close();
         if (TopLevel.GetTopLevel(this) is Window owner) window.Show(owner); else window.Show();
     }
 
