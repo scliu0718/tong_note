@@ -122,6 +122,8 @@ public sealed class WebView2Host : NativeControlHost
             _webView = _controller.CoreWebView2;
             var generation = ++_generation;
             _recovering = false;
+            // 重建/加载期间默认背景设为白色，避免原生 HWND 露出黑板一闪而过（编辑器正文本就是白底）。
+            _controller.DefaultBackgroundColor = Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
             _webView.Settings.IsWebMessageEnabled = true;
             _webView.Settings.IsStatusBarEnabled = false;
             _webView.Settings.AreDefaultContextMenusEnabled = true;
@@ -297,10 +299,30 @@ public sealed class WebView2Host : NativeControlHost
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetClientRect(IntPtr window, out Rect rect);
 
+        // 用白色背景画刷把子窗口涂白，避免 WebView2 controller 就绪前露出原生 HWND 的黑底一闪。
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateSolidBrush(int colorRef);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr GetStockObject(int index);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SetClassLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        private const int GclpHbrBackground = -10;
+        private const int WindowsConstant = 5;      // WHITE_BRUSH
+
         public static IntPtr CreateChildWindow(IntPtr parent)
-            => CreateWindowExW(0, "static", "",
+        {
+            var hwnd = CreateWindowExW(0, "static", "",
                 WsChild | WsVisible | WsClipChildren | WsClipSiblings,
                 0, 0, 1, 1, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            // static 窗口类默认背景可能偏深：换成白色画刷，加载期间不再黑一下。
+            var white = GetStockObject(WindowsConstant);
+            if (hwnd != IntPtr.Zero && white != IntPtr.Zero)
+                SetClassLongPtr(hwnd, GclpHbrBackground, white);
+            return hwnd;
+        }
 
         public static void DestroyChildWindow(IntPtr window) => DestroyWindow(window);
 

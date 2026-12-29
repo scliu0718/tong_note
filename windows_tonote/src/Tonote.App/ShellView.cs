@@ -35,6 +35,10 @@ public sealed class ShellView : UserControl
     };
     private readonly StackPanel _cards = new();
     private readonly ContentControl _right = new();
+    // 右侧内容区用两个常驻 slot 重叠承载编辑器与任务页，用 IsVisible 切换（而非替换 Content），
+    // 这样编辑器里的 WebView2 原生控件不会被 Avalonia 销毁重建，切页不再黑闪。
+    private readonly ContentControl _editorSlot = new();
+    private readonly ContentControl _todoSlot = new();
     private readonly TextBox _search = new()
     {
         Watermark = "搜索笔记、标签…",
@@ -260,6 +264,9 @@ public sealed class ShellView : UserControl
         Grid.SetColumn(list, 2);
         Grid.SetColumn((Control)grid.Children[3], 3);
         Grid.SetColumn(_right, 4);
+        // 右侧内容区：两个 slot 重叠，编辑器与任务页常驻、用 IsVisible 切换。
+        _todoSlot.IsVisible = false;
+        _right.Content = new Grid { Children = { _editorSlot, _todoSlot } };
         Content = grid;
 
         // 同步引擎 / 网盘回调都在线程池线程里发出事件，统一投递到 UI 线程。
@@ -437,7 +444,7 @@ public sealed class ShellView : UserControl
         UpdateNoteSyncSpin();
         UpdateTaskSyncSpin();
         // 同步完成后 LastSyncDate 会更新，编辑器状态文案的「上次同步」时间也要跟着刷新。
-        if (ReferenceEquals(_right.Content, _editorCached)) UpdateMetaText();
+        if (_editorSlot.IsVisible && ReferenceEquals(_editorSlot.Content, _editorCached)) UpdateMetaText();
         var note = Current();
         if (note?.IsQuickSync == true)
             _banner.Text = shortText + (string.IsNullOrWhiteSpace(status.Message) ? "" : " · " + status.Message);
@@ -509,7 +516,9 @@ public sealed class ShellView : UserControl
     private void LoadEditor()
     {
         var note = Current();
-        _right.Content = note == null ? Ui.EmptyState("选择或新建一篇笔记") : Editor();
+        _todoSlot.IsVisible = false;
+        _editorSlot.IsVisible = true;
+        _editorSlot.Content = note == null ? Ui.EmptyState("选择或新建一篇笔记") : Editor();
         if (note == null) return;
 
         _loading = true;
@@ -529,7 +538,7 @@ public sealed class ShellView : UserControl
     private void UpdateChrome()
     {
         var note = Current();
-        if (note == null || !ReferenceEquals(_right.Content, _editorCached)) return;
+        if (note == null || !_editorSlot.IsVisible || !ReferenceEquals(_editorSlot.Content, _editorCached)) return;
         // 状态文案：灰色次要信息。改为展示上次同步时间，未同步过则提示尚未同步。
         UpdateMetaText();
         _count.Text = note.WordCount + " 字";
@@ -816,7 +825,10 @@ public sealed class ShellView : UserControl
         };
         Grid.SetRow((Control)page.Children[1], 1);
         Grid.SetRow((Control)page.Children[2], 2);
-        _right.Content = page;
+        // 任务页切为可见、编辑器隐藏（slot 常驻，编辑器原生控件不销毁，切回不黑闪）。
+        _todoSlot.Content = page;
+        _todoSlot.IsVisible = true;
+        _editorSlot.IsVisible = false;
         // 首次进入时刷新侧栏与快卡高亮（快任务选中态），笔记列表主体不动
         if (entered)
         {
@@ -2383,7 +2395,9 @@ public sealed class ShellView : UserControl
         if (next == null)
         {
             _selected = null;
-            _right.Content = Ui.EmptyState("选择或新建一篇笔记");
+            _todoSlot.IsVisible = false;
+            _editorSlot.IsVisible = true;
+            _editorSlot.Content = Ui.EmptyState("选择或新建一篇笔记");
             Refresh();
         }
         else Select(next.Id);
@@ -2419,7 +2433,9 @@ public sealed class ShellView : UserControl
         if (next == null)
         {
             _selected = null;
-            _right.Content = Ui.EmptyState(_pane == Pane.Trash ? "回收站是空的" : "选择或新建一篇笔记");
+            _todoSlot.IsVisible = false;
+            _editorSlot.IsVisible = true;
+            _editorSlot.Content = Ui.EmptyState(_pane == Pane.Trash ? "回收站是空的" : "选择或新建一篇笔记");
             Refresh();
         }
         else Select(next.Id);
