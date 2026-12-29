@@ -253,6 +253,7 @@ public sealed class RichTextEditor : UserControl
 
         Add(Glyphs.Quote, "引用", () => Run("block", "blockquote"));
         Add(Glyphs.Code, "代码块", () => Run("block", "pre"));
+        Add(Glyphs.Checkbox, "复选框", () => Run("toggleCheckbox"), normalColor: Palette.Brush(0x000000), strokeThickness: 0.85, size: 14);
         _toolbar.Children.Add(Ui.VDivider());
 
         // 链接/图片/表格是填充图标、笔划面积大，单独调浅一档到 TextTertiary，与标题区图标一致。
@@ -304,9 +305,10 @@ public sealed class RichTextEditor : UserControl
 
     private readonly Dictionary<string, Button> _toolButtons = new();
 
-    private void Add(string glyph, string tip, Action click, bool wide = false, IBrush? normalColor = null)
+    private void Add(string glyph, string tip, Action click, bool wide = false, IBrush? normalColor = null,
+        double? strokeThickness = null, double size = 16)
     {
-        var button = Ui.Tool(glyph, tip, click, wide, normalColor: normalColor);
+        var button = Ui.Tool(glyph, tip, click, wide, normalColor: normalColor, strokeThickness: strokeThickness, size: size);
         _toolButtons[tip] = button;
         _toolbar.Children.Add(button);
     }

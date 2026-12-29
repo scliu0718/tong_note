@@ -14,6 +14,7 @@ public enum RichTextBlockStyle
     code,
     bulletItem,
     orderedItem,
+    checkItem,
     table,
 }
 
@@ -92,6 +93,8 @@ public sealed class RichTextBlock
     public List<RichTextRun> Runs { get; set; } = [];
     /// <summary>列表缩进层级 0~7，只影响展示，随 data-level 持久化。</summary>
     public int ListLevel { get; set; }
+    /// <summary>待办复选框勾选态。仅对 checkItem 有效，随 data-checked 持久化（true/false 都写，checkItem 样式本身即隐含「待办」语义）。</summary>
+    public bool IsChecked { get; set; }
     public RichTextTable? Table { get; set; }
 
     public RichTextBlock() { }

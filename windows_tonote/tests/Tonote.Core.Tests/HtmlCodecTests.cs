@@ -124,6 +124,28 @@ public class HtmlCodecTests
         Assert.DoesNotContain("data-valign=\"top\"", encoded, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void CheckItemsSurviveRoundTripAndKeepCheckedState()
+    {
+        // 待办项：<ul><li data-checked>；勾选态 true/false 都要写回，普通无序项不加 data-checked。
+        const string html = "<ul><li data-checked=\"true\">已勾选</li><li data-checked=\"false\">未勾选</li><li>普通项</li></ul>";
+        var encoded = RichTextHtmlCodec.Encode(RichTextHtmlCodec.Decode(html));
+        Assert.Contains("data-checked=\"true\"", encoded, StringComparison.Ordinal);
+        Assert.Contains("data-checked=\"false\"", encoded, StringComparison.Ordinal);
+        // 普通项保持无 data-checked（解码成 bulletItem，编码不写 data-checked）
+        Assert.Contains("<li>普通项</li>", encoded, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CheckedItemPreservesListLevel()
+    {
+        // 待办项带层级：data-level 与 data-checked 共存。
+        const string html = "<ul><li data-level=\"2\" data-checked=\"true\">子项</li></ul>";
+        var encoded = RichTextHtmlCodec.Encode(RichTextHtmlCodec.Decode(html));
+        Assert.Contains("data-level=\"2\"", encoded, StringComparison.Ordinal);
+        Assert.Contains("data-checked=\"true\"", encoded, StringComparison.Ordinal);
+    }
+
     // ── W-10 ① 颜色契约 ─────────────────────────────────────────────
 
     [Theory]
