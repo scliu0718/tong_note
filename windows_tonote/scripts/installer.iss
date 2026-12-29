@@ -18,7 +18,8 @@ ArchitecturesInstallIn64BitMode=x64
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 [Files]
-Source: "dist/win-x64/*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 源路径相对本 .iss（scripts/）解析：..\..\build\win-x64 = <repo>\build\win-x64
+Source: "..\..\build\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
