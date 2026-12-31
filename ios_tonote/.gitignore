@@ -1,0 +1,18 @@
+# Xcode
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+
+# macOS
+.DS_Store
+
+# 百度网盘凭证：仅提交 example 模板
+TongNote/Resources/baidupan.secret.json
+baidupan.secret.json
+
+# 本地构建产物
+*.ipa
+*.dSYM.zip
