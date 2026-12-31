@@ -19,9 +19,10 @@ public static class RichTextHtmlCodec
         while (index < blocks.Count)
         {
             var block = blocks[index];
-            if (block.Style is RichTextBlockStyle.bulletItem or RichTextBlockStyle.orderedItem)
+            if (block.Style is RichTextBlockStyle.bulletItem or RichTextBlockStyle.orderedItem
+                or RichTextBlockStyle.checkItem)
             {
-                // 连续的同类列表项合并成一个 <ul> / <ol>
+                // 连续的同类列表项合并成一个 <ul> / <ol>（checkItem 也合并为 <ul>，每项带 data-checked）
                 var items = new List<RichTextBlock>();
                 var cursor = index;
                 while (cursor < blocks.Count && blocks[cursor].Style == block.Style)
@@ -30,14 +31,17 @@ public static class RichTextHtmlCodec
                     cursor++;
                 }
 
-                var tag = block.Style == RichTextBlockStyle.bulletItem ? "ul" : "ol";
+                var tag = block.Style == RichTextBlockStyle.orderedItem ? "ol" : "ul";
                 html.Append('<').Append(tag).Append('>');
                 foreach (var item in items)
                 {
                     var levelAttr = item.ListLevel > 0
                         ? $" data-level=\"{item.ListLevel}\""
                         : "";
-                    html.Append("<li").Append(levelAttr).Append('>')
+                    var checkedAttr = item.Style == RichTextBlockStyle.checkItem
+                        ? $" data-checked=\"{(item.IsChecked ? "true" : "false")}\""
+                        : "";
+                    html.Append("<li").Append(levelAttr).Append(checkedAttr).Append('>')
                         .Append(EncodeInline(item.Runs))
                         .Append("</li>");
                 }
@@ -240,8 +244,23 @@ public static class RichTextHtmlCodec
                         return [new RichTextBlock(RichTextBlockStyleText.FromTag(element.Tag),
                             InlineRuns(element.Children, new InlineContext()))];
                     case "blockquote":
-                        return [new RichTextBlock(RichTextBlockStyle.quote,
-                            InlineRuns(element.Children, new InlineContext()))];
+                    {
+                        var runs = InlineRuns(element.Children, new InlineContext());
+                        // 空引用块（历史数据里 clicking 引用后残留）没有内容却会画出绿竖线，
+                        // 解码时直接丢掉，避免下次保存又把它写回云端。
+                        var hasContent = false;
+                        foreach (var run in runs)
+                        {
+                            if (run.Image is not null || !string.IsNullOrWhiteSpace(run.Text))
+                            {
+                                hasContent = true;
+                                break;
+                            }
+                        }
+                        return hasContent
+                            ? [new RichTextBlock(RichTextBlockStyle.quote, runs)]
+                            : [];
+                    }
                     case "pre":
                         return [new RichTextBlock(RichTextBlockStyle.code,
                             [new RichTextRun { Text = HtmlTreeBuilder.RawText(element.Children) }])];
@@ -288,9 +307,20 @@ public static class RichTextHtmlCodec
                 var level = 0;
                 if (item.Attributes.TryGetValue("data-level", out var raw))
                     int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out level);
-                result.Add(new RichTextBlock(style,
+                // <ul> 里带 data-checked 的 <li> 是待办项（checkItem），否则是普通无序项（bulletItem）。
+                var effectiveStyle = style;
+                var isChecked = false;
+                if (style == RichTextBlockStyle.bulletItem
+                    && item.Attributes.TryGetValue("data-checked", out var rawChecked))
+                {
+                    effectiveStyle = RichTextBlockStyle.checkItem;
+                    isChecked = rawChecked.Equals("true", StringComparison.OrdinalIgnoreCase);
+                }
+                var block = new RichTextBlock(effectiveStyle,
                     InlineRuns(item.Children, new InlineContext()),
-                    Math.Max(0, Math.Min(level, 7))));
+                    Math.Max(0, Math.Min(level, 7)));
+                block.IsChecked = isChecked;
+                result.Add(block);
             }
             else
             {

@@ -25,6 +25,8 @@ public static class Icons
         [Glyphs.Minus] = "M5 12 H19",
         [Glyphs.Close] = "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5",
         [Glyphs.Check] = "M4.5 12.5 L9.5 17.5 L19.5 6.5",
+        // 待办复选框：正方形方框 + 对勾（size 由调用处控制，比代码块图标小 2px）
+        [Glyphs.Checkbox] = "M5 5 H19 V19 H5 Z M8 12.2 L11 15.2 L16.5 9.5",
         // 标签框提交：用户提供的 iconfont 填充路径（对勾），viewBox 1024x1024
         [Glyphs.TagCheck] =
             "M479.287 761.117c-28.762 28.039-75.489 28.039-104.251 0l-234.739-229.703c-28.762-28.039-28.762-74.052 0-102.087s75.489-28.039 104.251 0l182.615 178.658 351.927-344.736c28.762-28.039 75.489-28.039 104.251 0s28.762 74.052 0 102.087l-404.048 395.781z",
@@ -223,7 +225,7 @@ public static class Icons
     }
 
     /// <summary>矢量图标；找不到对应路径或路径解析失败时返回 null，让调用方回退成文字。</summary>
-    public static Control? Vector(string glyph, double size, IBrush color)
+    public static Control? Vector(string glyph, double size, IBrush color, double? strokeThickness = null)
     {
         if (!Paths.TryGetValue(glyph, out var markup))
             return null;
@@ -240,7 +242,7 @@ public static class Icons
         var bounds = geometry.Bounds;
         if (bounds.Width > 0.01 && bounds.Height > 0.01)
         {
-            var stroke = filled ? 0 : (size >= 28 ? 2.2 : 1.7);
+            var stroke = filled ? 0 : (strokeThickness ?? (size >= 28 ? 2.2 : 1.7));
             var avail = Math.Max(1, size - stroke);
             var scale = Math.Min(avail / bounds.Width, avail / bounds.Height);
             boxW = bounds.Width * scale + stroke;
@@ -251,7 +253,7 @@ public static class Icons
             Data = geometry,
             // 填充类图标走 Fill；描边类走 Stroke（空态大图标若沿用 1.7 会过细，按尺寸微调）
             Stroke = filled ? null : color,
-            StrokeThickness = filled ? 0 : (size >= 28 ? 2.2 : 1.7),
+            StrokeThickness = filled ? 0 : (strokeThickness ?? (size >= 28 ? 2.2 : 1.7)),
             StrokeLineCap = PenLineCap.Round,
             StrokeJoin = PenLineJoin.Round,
             Fill = filled ? color : null,

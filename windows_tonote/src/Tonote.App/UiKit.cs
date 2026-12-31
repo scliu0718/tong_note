@@ -19,6 +19,8 @@ public static class Glyphs
     public const string Minus = "−";
     public const string Close = "✕";
     public const string Check = "✓";
+    // 待办复选框方框（工具栏「复选框」入口）
+    public const string Checkbox = "checkbox";
     // 标签输入框专用：用户提供的带圆环对勾 / 叉号填充图标（独立键，不改通用 Check/Close）
     public const string TagCheck = "tag_check";
     public const string TagClear = "tag_clear";
@@ -203,11 +205,11 @@ public static class Ui
 
     /// <summary>编辑器工具条按钮：30×30、hover 淡绿底绿字、深色气泡提示、0.12s 过渡。</summary>
     public static Button Tool(string glyph, string tip, Action click, bool wide = false,
-        double fontSize = 13, IBrush? normalColor = null)
+        double fontSize = 13, IBrush? normalColor = null, double? strokeThickness = null, double size = 16)
     {
         var normal = normalColor ?? Palette.TextSecondary;
         var hover = Palette.Accent;
-        var vector = Icons.Vector(glyph, 16, normal);
+        var vector = Icons.Vector(glyph, size, normal, strokeThickness);
         Control content = vector ?? Text(glyph, fontSize, FontWeight.SemiBold, normal);
         content.HorizontalAlignment = HorizontalAlignment.Center;
         content.VerticalAlignment = VerticalAlignment.Center;

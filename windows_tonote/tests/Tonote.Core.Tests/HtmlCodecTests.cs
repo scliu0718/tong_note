@@ -47,6 +47,21 @@ public class HtmlCodecTests
     }
 
     [Fact]
+    public void EmptyQuoteBlocksAreDroppedOnDecode()
+    {
+        const string html = "<blockquote>登录链路改为网盘</blockquote>\n" +
+                            "<blockquote>\n</blockquote>\n" +
+                            "<blockquote>\n</blockquote>\n" +
+                            "<blockquote>123</blockquote>";
+        var doc = RichTextHtmlCodec.Decode(html);
+
+        Assert.Equal(2, doc.Blocks.Count);
+        Assert.All(doc.Blocks, block => Assert.Equal(RichTextBlockStyle.quote, block.Style));
+        Assert.DoesNotContain("<blockquote>\n</blockquote>", RichTextHtmlCodec.Encode(doc),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void EncodeDecodeEncodeIsStableWithBareImage()
     {
         const string html = "<p>文字</p><img src=\"attachments/CCCC/3333.jpg\">";
@@ -107,6 +122,28 @@ public class HtmlCodecTests
         Assert.Contains("data-valign=\"bottom\"", encoded, StringComparison.Ordinal);
         // 顶部是默认值，不写属性
         Assert.DoesNotContain("data-valign=\"top\"", encoded, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CheckItemsSurviveRoundTripAndKeepCheckedState()
+    {
+        // 待办项：<ul><li data-checked>；勾选态 true/false 都要写回，普通无序项不加 data-checked。
+        const string html = "<ul><li data-checked=\"true\">已勾选</li><li data-checked=\"false\">未勾选</li><li>普通项</li></ul>";
+        var encoded = RichTextHtmlCodec.Encode(RichTextHtmlCodec.Decode(html));
+        Assert.Contains("data-checked=\"true\"", encoded, StringComparison.Ordinal);
+        Assert.Contains("data-checked=\"false\"", encoded, StringComparison.Ordinal);
+        // 普通项保持无 data-checked（解码成 bulletItem，编码不写 data-checked）
+        Assert.Contains("<li>普通项</li>", encoded, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CheckedItemPreservesListLevel()
+    {
+        // 待办项带层级：data-level 与 data-checked 共存。
+        const string html = "<ul><li data-level=\"2\" data-checked=\"true\">子项</li></ul>";
+        var encoded = RichTextHtmlCodec.Encode(RichTextHtmlCodec.Decode(html));
+        Assert.Contains("data-level=\"2\"", encoded, StringComparison.Ordinal);
+        Assert.Contains("data-checked=\"true\"", encoded, StringComparison.Ordinal);
     }
 
     // ── W-10 ① 颜色契约 ─────────────────────────────────────────────

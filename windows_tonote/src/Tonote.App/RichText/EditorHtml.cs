@@ -28,7 +28,7 @@ public static class EditorHtml
   }
   #editor {
     outline: none; min-height: 100%;
-    padding: 28px 28px 96px;
+    padding: 8px 24px 96px;
     font-size: 14px; line-height: 1.35;
     letter-spacing: .005em;
     max-width: 680px;
@@ -91,6 +91,19 @@ public static class EditorHtml
     border-radius: 50%; background: #2E7CF6; border: 1.2px solid #2E7CF6; left: 5px; top: 5.5px;
   }
   ul > li[data-level]::before { background: transparent; }
+  /* 待办复选框：li[data-checked] 用方框替代圆点；未勾选=空方框，已勾选=true=绿底白勾。
+     data-checked 存在即「待办项」，值仅表示勾选态。方框用 ::before 自绘，不进正文。 */
+  li[data-checked]::before {
+    content: ""; box-sizing: border-box; width: 14px; height: 14px;
+    border-radius: 3px; border: 1.4px solid #9AA0A6; background: #FFFFFF;
+    left: 2px; top: 2px; cursor: pointer;
+  }
+  li[data-checked="true"]::before {
+    content: ""; background-color: #1A9E5C; border-color: #1A9E5C;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 7.2 L5.8 10 L11 4.2' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: center; background-size: 10px 10px;
+  }
+  li[data-checked="true"] { color: #9AA0A6; text-decoration: line-through; text-decoration-color: #C9CCD4; }
   /* 有序：1. → a. → i.，CSS 计数器逐级编号，标记不进正文 */
   ol > li { counter-increment: n0; counter-reset: n1 n2; }
   ol > li::before { content: counter(n0) "."; left: 4px; }
@@ -268,7 +281,7 @@ public static class EditorHtml
     table: ['data-widths', 'data-heights', 'data-fullwidth'],
     // W-10：td/th 的 style 必须保留，否则 Mac 老笔记的 style="background-color:#…" 一编辑就丢底色。
     // Core 的 RichTextTableCodec.BackgroundHex 已兼容 style，清洗时把 background-color 归一化为 data-bg。
-    td: ['data-align', 'data-valign', 'data-bg', 'style'], th: ['data-align', 'data-valign', 'data-bg', 'style'], li: ['data-level']
+    td: ['data-align', 'data-valign', 'data-bg', 'style'], th: ['data-align', 'data-valign', 'data-bg', 'style'], li: ['data-level', 'data-checked']
   };
   var SIZES = { '1': 11, '2': 12, '3': 13, '4': 14, '5': 16, '6': 18, '7': 40 };
 
@@ -529,6 +542,20 @@ public static class EditorHtml
     changed();
   });
   editor.addEventListener('click', function (event) {
+    // 待办复选框：点击落在 li[data-checked] 左侧方框区域时切换勾选（方框由 ::before 自绘）。
+    var li = event.target && event.target.nodeType === 1 ? event.target : (event.target && event.target.parentNode);
+    while (li && li !== editor && (!li.tagName || li.tagName.toLowerCase() !== 'li')) li = li.parentNode;
+    if (li && li !== editor && li.hasAttribute('data-checked')) {
+      var rect = li.getBoundingClientRect();
+      var paddingBoxEnd = rect.left + 22; // 方框在 li 左侧 padding 区内
+      if (event.clientX <= paddingBoxEnd) {
+        event.preventDefault();
+        snapshotUndo();
+        li.setAttribute('data-checked', li.getAttribute('data-checked') === 'true' ? 'false' : 'true');
+        changed();
+        return;
+      }
+    }
     // W-18：链接不在编辑器内导航，改由系统浏览器打开（协议白名单由 C# 侧再验一次）
     var node = event.target;
     while (node && node !== editor && (!node.tagName || node.tagName.toLowerCase() !== 'a')) node = node.parentNode;
@@ -1282,6 +1309,15 @@ public static class EditorHtml
       var FIRST = 30, BATCH = 60;
       var tpl = document.createElement('template');
       tpl.innerHTML = html || '<p><br></p>';
+      // 历史数据可能残留空引用块（只有换行、没有内容），它们会画出很矮的绿竖线。
+      Array.prototype.forEach.call(tpl.content.querySelectorAll('blockquote'), function (quote) {
+        if (!quote.textContent.replace(/\s/g, '') && !quote.querySelector('img')) quote.remove();
+      });
+      // 删掉空引用后留下的块间换行也一并去掉（clean() 保存时本来就会跳过它们）。
+      Array.prototype.forEach.call(Array.prototype.slice.call(tpl.content.childNodes), function (node) {
+        if (node.nodeType === 3 && !/[^\r\n]/.test(node.nodeValue)) node.parentNode.removeChild(node);
+      });
+      html = tpl.innerHTML;
       var nodes = Array.prototype.slice.call(tpl.content.childNodes);
       function show() {
         if (token === loadToken) editor.style.visibility = 'visible';
@@ -1411,6 +1447,28 @@ public static class EditorHtml
         editor.appendChild(anchor);
       }
       changed();
+    },
+    toggleCheckbox: function () {
+      editor.focus();
+      var item = currentItem();
+      // 已在待办项：直接切换勾选态。
+      if (item && item.hasAttribute('data-checked')) {
+        snapshotUndo();
+        var next = item.getAttribute('data-checked') === 'true' ? 'false' : 'true';
+        item.setAttribute('data-checked', next);
+        changed();
+        return;
+      }
+      // 否则：确保在无序列表项里，再标记为未勾选的待办项。
+      if (!item || item.parentNode.tagName.toLowerCase() !== 'ul') {
+        document.execCommand('insertUnorderedList', false, null);
+        item = currentItem();
+      }
+      if (item) {
+        snapshotUndo();
+        item.setAttribute('data-checked', 'false');
+        changed();
+      }
     },
     insertTable: function (rows, cols) {
       // W-08：新建表默认固定宽（data-fullwidth="0"），每列 100px，不铺满笔记
